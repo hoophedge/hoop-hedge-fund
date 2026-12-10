@@ -9,6 +9,7 @@ from typing_extensions import Literal
 from utils.progress import progress
 from utils.llm import call_llm
 
+
 class CathieWoodSignal(BaseModel):
     signal: Literal["bullish", "bearish", "neutral"]
     confidence: float
@@ -50,11 +51,10 @@ def cathie_wood_agent(state: AgentState):
                 "research_and_development",
                 "capital_expenditure",
                 "operating_expense",
-
             ],
             end_date,
             period="annual",
-            limit=5
+            limit=5,
         )
 
         # The data arrives newest first. The analysis below reads trends from oldest to newest.
@@ -88,7 +88,7 @@ def cathie_wood_agent(state: AgentState):
             "max_score": max_possible_score,
             "disruptive_analysis": disruptive_analysis,
             "innovation_analysis": innovation_analysis,
-            "valuation_analysis": valuation_analysis
+            "valuation_analysis": valuation_analysis,
         }
 
         progress.update_status("cathie_wood_agent", ticker, "Generating Cathie Wood style analysis")
@@ -102,25 +102,19 @@ def cathie_wood_agent(state: AgentState):
         cw_analysis[ticker] = {
             "signal": cw_output.signal,
             "confidence": cw_output.confidence,
-            "reasoning": cw_output.reasoning
+            "reasoning": cw_output.reasoning,
         }
 
         progress.update_status("cathie_wood_agent", ticker, "Done")
 
-    message = HumanMessage(
-        content=json.dumps(cw_analysis),
-        name="cathie_wood_agent"
-    )
+    message = HumanMessage(content=json.dumps(cw_analysis), name="cathie_wood_agent")
 
     if state["metadata"].get("show_reasoning"):
         show_agent_reasoning(cw_analysis, "Cathie Wood Agent")
 
     state["data"]["analyst_signals"]["cathie_wood_agent"] = cw_analysis
 
-    return {
-        "messages": [message],
-        "data": state["data"]
-    }
+    return {"messages": [message], "data": state["data"]}
 
 
 def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> dict:
@@ -137,22 +131,21 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
     details = []
 
     if not metrics or not financial_line_items:
-        return {
-            "score": 0,
-            "details": "Insufficient data to analyze disruptive potential"
-        }
+        return {"score": 0, "details": "Insufficient data to analyze disruptive potential"}
 
     revenues = [item.revenue for item in financial_line_items if item.revenue]
     if len(revenues) >= 3:
         growth_rates = []
-        for i in range(len(revenues)-1):
-            if revenues[i] and revenues[i+1]:
-                growth_rate = (revenues[i+1] - revenues[i]) / abs(revenues[i]) if revenues[i] != 0 else 0
+        for i in range(len(revenues) - 1):
+            if revenues[i] and revenues[i + 1]:
+                growth_rate = (revenues[i + 1] - revenues[i]) / abs(revenues[i]) if revenues[i] != 0 else 0
                 growth_rates.append(growth_rate)
 
         if len(growth_rates) >= 2 and growth_rates[-1] > growth_rates[0]:
             score += 2
-            details.append(f"Revenue growth is accelerating: {(growth_rates[-1]*100):.1f}% vs {(growth_rates[0]*100):.1f}%")
+            details.append(
+                f"Revenue growth is accelerating: {(growth_rates[-1]*100):.1f}% vs {(growth_rates[0]*100):.1f}%"
+            )
 
         latest_growth = growth_rates[-1] if growth_rates else 0
         if latest_growth > 1.0:
@@ -167,7 +160,11 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
     else:
         details.append("Insufficient revenue data for growth analysis")
 
-    gross_margins = [item.gross_margin for item in financial_line_items if hasattr(item, 'gross_margin') and item.gross_margin is not None]
+    gross_margins = [
+        item.gross_margin
+        for item in financial_line_items
+        if hasattr(item, "gross_margin") and item.gross_margin is not None
+    ]
     if len(gross_margins) >= 2:
         margin_trend = gross_margins[-1] - gross_margins[0]
         if margin_trend > 0.05:
@@ -200,7 +197,11 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
     else:
         details.append("Insufficient data for operating leverage analysis")
 
-    rd_expenses = [item.research_and_development for item in financial_line_items if hasattr(item, 'research_and_development') and item.research_and_development is not None]
+    rd_expenses = [
+        item.research_and_development
+        for item in financial_line_items
+        if hasattr(item, "research_and_development") and item.research_and_development is not None
+    ]
     if rd_expenses and revenues:
         rd_intensity = rd_expenses[-1] / revenues[-1]
         if rd_intensity > 0.15:
@@ -222,7 +223,7 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
         "score": normalized_score,
         "details": "; ".join(details),
         "raw_score": score,
-        "max_score": max_possible_score
+        "max_score": max_possible_score,
     }
 
 
@@ -240,10 +241,7 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     details = []
 
     if not metrics or not financial_line_items:
-        return {
-            "score": 0,
-            "details": "Insufficient data to analyze innovation-driven growth"
-        }
+        return {"score": 0, "details": "Insufficient data to analyze innovation-driven growth"}
 
     rd_expenses = [
         item.research_and_development
@@ -265,11 +263,17 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
         rd_intensity_end = rd_expenses[-1] / revenues[-1]
         if rd_intensity_end > rd_intensity_start:
             score += 2
-            details.append(f"Increasing R&D intensity: {(rd_intensity_end*100):.1f}% vs {(rd_intensity_start*100):.1f}%")
+            details.append(
+                f"Increasing R&D intensity: {(rd_intensity_end*100):.1f}% vs {(rd_intensity_start*100):.1f}%"
+            )
     else:
         details.append("Insufficient R&D data for trend analysis")
 
-    fcf_vals = [item.free_cash_flow for item in financial_line_items if hasattr(item, 'free_cash_flow') and item.free_cash_flow is not None]
+    fcf_vals = [
+        item.free_cash_flow
+        for item in financial_line_items
+        if hasattr(item, "free_cash_flow") and item.free_cash_flow is not None
+    ]
     if fcf_vals and len(fcf_vals) >= 2:
         fcf_growth = (fcf_vals[-1] - fcf_vals[0]) / abs(fcf_vals[0])
         positive_fcf_count = sum(1 for f in fcf_vals if f > 0)
@@ -286,9 +290,12 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient FCF data for analysis")
 
-    op_margin_vals = [item.operating_margin for item in financial_line_items 
-                     if hasattr(item, 'operating_margin') and item.operating_margin is not None]
-    
+    op_margin_vals = [
+        item.operating_margin
+        for item in financial_line_items
+        if hasattr(item, "operating_margin") and item.operating_margin is not None
+    ]
+
     if op_margin_vals and len(op_margin_vals) >= 2:
         margin_trend = op_margin_vals[-1] - op_margin_vals[0]
 
@@ -304,7 +311,11 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient operating margin data")
 
-    capex = [item.capital_expenditure for item in financial_line_items if hasattr(item, 'capital_expenditure') and item.capital_expenditure]
+    capex = [
+        item.capital_expenditure
+        for item in financial_line_items
+        if hasattr(item, "capital_expenditure") and item.capital_expenditure
+    ]
     if capex and revenues and len(capex) >= 2:
         capex_intensity = abs(capex[-1]) / revenues[-1]
         capex_growth = (abs(capex[-1]) - abs(capex[0])) / abs(capex[0]) if capex[0] != 0 else 0
@@ -318,7 +329,11 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient CAPEX data")
 
-    dividends = [item.dividends_and_other_cash_distributions for item in financial_line_items if hasattr(item, 'dividends_and_other_cash_distributions') and item.dividends_and_other_cash_distributions]
+    dividends = [
+        item.dividends_and_other_cash_distributions
+        for item in financial_line_items
+        if hasattr(item, "dividends_and_other_cash_distributions") and item.dividends_and_other_cash_distributions
+    ]
     if dividends and fcf_vals:
         latest_payout_ratio = dividends[-1] / fcf_vals[-1] if fcf_vals[-1] != 0 else 1
         if latest_payout_ratio < 0.2:
@@ -337,7 +352,7 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
         "score": normalized_score,
         "details": "; ".join(details),
         "raw_score": score,
-        "max_score": max_possible_score
+        "max_score": max_possible_score,
     }
 
 
@@ -348,20 +363,13 @@ def analyze_cathie_wood_valuation(financial_line_items: list, market_cap: float)
     company's ability to capture a sizable portion.
     """
     if not financial_line_items or market_cap is None:
-        return {
-            "score": 0,
-            "details": "Insufficient data for valuation"
-        }
+        return {"score": 0, "details": "Insufficient data for valuation"}
 
     latest = financial_line_items[-1]
     fcf = latest.free_cash_flow if latest.free_cash_flow else 0
 
     if fcf <= 0:
-        return {
-            "score": 0,
-            "details": f"No positive FCF for valuation; FCF = {fcf}",
-            "intrinsic_value": None
-        }
+        return {"score": 0, "details": f"No positive FCF for valuation; FCF = {fcf}", "intrinsic_value": None}
 
     growth_rate = 0.20
     discount_rate = 0.15
@@ -374,8 +382,9 @@ def analyze_cathie_wood_valuation(financial_line_items: list, market_cap: float)
         pv = future_fcf / ((1 + discount_rate) ** year)
         present_value += pv
 
-    terminal_value = (fcf * (1 + growth_rate) ** projection_years * terminal_multiple) \
-                     / ((1 + discount_rate) ** projection_years)
+    terminal_value = (fcf * (1 + growth_rate) ** projection_years * terminal_multiple) / (
+        (1 + discount_rate) ** projection_years
+    )
     intrinsic_value = present_value + terminal_value
 
     margin_of_safety = (intrinsic_value - market_cap) / market_cap
@@ -389,14 +398,14 @@ def analyze_cathie_wood_valuation(financial_line_items: list, market_cap: float)
     details = [
         f"Calculated intrinsic value: ~{intrinsic_value:,.2f}",
         f"Market cap: ~{market_cap:,.2f}",
-        f"Margin of safety: {margin_of_safety:.2%}"
+        f"Margin of safety: {margin_of_safety:.2%}",
     ]
 
     return {
         "score": score,
         "details": "; ".join(details),
         "intrinsic_value": intrinsic_value,
-        "margin_of_safety": margin_of_safety
+        "margin_of_safety": margin_of_safety,
     }
 
 
@@ -409,10 +418,11 @@ def generate_cathie_wood_output(
     """
     Generates investment decisions in the style of Cathie Wood.
     """
-    template = ChatPromptTemplate.from_messages([
-        (
-            "system",
-            """You are a Cathie Wood AI agent, making investment decisions using her principles:\n\n"
+    template = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                """You are a Cathie Wood AI agent, making investment decisions using her principles:\n\n"
             "1. Seek companies leveraging disruptive innovation.\n"
             "2. Emphasize exponential growth potential, large TAM.\n"
             "3. Focus on technology, healthcare, or other future-facing sectors.\n"
@@ -424,29 +434,23 @@ def generate_cathie_wood_output(
             "- Evaluate strong potential for multi-year revenue growth.\n"
             "- Check if the company can scale effectively in a large market.\n"
             "- Use a growth-biased valuation approach.\n"
-            "- Provide a data-driven recommendation (bullish, bearish, or neutral)."""
-        ),
-        (
-            "human",
-            """Based on the following analysis, create a Cathie Wood-style investment signal.\n\n"
+            "- Provide a data-driven recommendation (bullish, bearish, or neutral).""",
+            ),
+            (
+                "human",
+                """Based on the following analysis, create a Cathie Wood-style investment signal.\n\n"
             "Analysis Data for {ticker}:\n"
             "{analysis_data}\n\n"
             "Return the trading signal in this JSON format:\n"
-            "{{\n  \"signal\": \"bullish/bearish/neutral\",\n  \"confidence\": float (0-100),\n  \"reasoning\": \"string\"\n}}"""
-        )
-    ])
+            "{{\n  \"signal\": \"bullish/bearish/neutral\",\n  \"confidence\": float (0-100),\n  \"reasoning\": \"string\"\n}}""",
+            ),
+        ]
+    )
 
-    prompt = template.invoke({
-        "analysis_data": json.dumps(analysis_data, indent=2),
-        "ticker": ticker
-    })
+    prompt = template.invoke({"analysis_data": json.dumps(analysis_data, indent=2), "ticker": ticker})
 
     def create_default_cathie_wood_signal():
-        return CathieWoodSignal(
-            signal="neutral",
-            confidence=0.0,
-            reasoning="Error in analysis, defaulting to neutral"
-        )
+        return CathieWoodSignal(signal="neutral", confidence=0.0, reasoning="Error in analysis, defaulting to neutral")
 
     return call_llm(
         prompt=prompt,
@@ -456,4 +460,3 @@ def generate_cathie_wood_output(
         agent_name="cathie_wood_agent",
         default_factory=create_default_cathie_wood_signal,
     )
-

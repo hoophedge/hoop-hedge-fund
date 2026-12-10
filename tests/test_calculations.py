@@ -105,8 +105,17 @@ def test_congress_score_counts_members_not_trades():
     from tools.congress import CongressTrade
 
     def trade(member, transaction):
-        return CongressTrade(member=member, district="XX01", ticker="ABC", transaction=transaction, asset_type="stock",
-                             transaction_date="2026-01-01", filing_date="2026-01-15", amount="$1,001 - $15,000", doc_id="1")
+        return CongressTrade(
+            member=member,
+            district="XX01",
+            ticker="ABC",
+            transaction=transaction,
+            asset_type="stock",
+            transaction_date="2026-01-01",
+            filing_date="2026-01-15",
+            amount="$1,001 - $15,000",
+            doc_id="1",
+        )
 
     one_busy_seller = [trade("A", "sale")] * 20 + [trade(m, "purchase") for m in "BCDE"]
 
@@ -135,9 +144,18 @@ def test_json_is_found_in_a_model_reply():
     from round_table.engine import extract_json_object
 
     keys = ["signal", "confidence"]
-    assert extract_json_object('Here you go:\n```json\n{"signal": "bullish", "confidence": 80}\n```', keys) == {"signal": "bullish", "confidence": 80}
-    assert extract_json_object("Sure. {'signal': 'bearish', 'confidence': 40} Done.", keys) == {"signal": "bearish", "confidence": 40}
-    assert extract_json_object('"signal": "neutral", and then "confidence": 55 roughly', keys) == {"signal": "neutral", "confidence": 55.0}
+    assert extract_json_object('Here you go:\n```json\n{"signal": "bullish", "confidence": 80}\n```', keys) == {
+        "signal": "bullish",
+        "confidence": 80,
+    }
+    assert extract_json_object("Sure. {'signal': 'bearish', 'confidence': 40} Done.", keys) == {
+        "signal": "bearish",
+        "confidence": 40,
+    }
+    assert extract_json_object('"signal": "neutral", and then "confidence": 55 roughly', keys) == {
+        "signal": "neutral",
+        "confidence": 55.0,
+    }
     assert extract_json_object("I cannot answer.", keys) == {}
 
 
@@ -160,7 +178,10 @@ def test_backtest_loop_trades_and_tracks_value(monkeypatch):
 
     def agent(**kwargs):
         buying = kwargs["end_date"] == "2026-01-05"
-        return {"decisions": {"X": {"action": "buy" if buying else "hold", "quantity": 50}}, "analyst_signals": {"a": {"X": {"signal": "bullish"}}}}
+        return {
+            "decisions": {"X": {"action": "buy" if buying else "hold", "quantity": 50}},
+            "analyst_signals": {"a": {"X": {"signal": "bullish"}}},
+        }
 
     bt = make_backtester()
     bt.agent, bt.start_date, bt.end_date = agent, "2026-01-05", "2026-01-06"

@@ -41,6 +41,6 @@ requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.black]
-line-length = 420
-target-version = ['py39']
+line-length = 120
+target-version = ['py312']
 include = '\.pyi?$'

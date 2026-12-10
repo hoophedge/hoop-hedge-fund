@@ -70,7 +70,9 @@ ANALYST_CONFIG = {
     },
 }
 
-ANALYST_ORDER = [(config["display_name"], key) for key, config in sorted(ANALYST_CONFIG.items(), key=lambda x: x[1]["order"])]
+ANALYST_ORDER = [
+    (config["display_name"], key) for key, config in sorted(ANALYST_CONFIG.items(), key=lambda x: x[1]["order"])
+]
 
 
 def get_analyst_nodes():

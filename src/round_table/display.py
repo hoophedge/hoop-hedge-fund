@@ -1,9 +1,10 @@
 from colorama import Fore, Style
 
+
 def print_readable_conversation(transcript: str):
     """Format and print the conversation in a more readable way with color coding."""
-    lines = transcript.split('\n')
-    
+    lines = transcript.split("\n")
+
     analyst_colors = {
         "Warren Buffett": Fore.GREEN,
         "Charlie Munger": Fore.GREEN + Style.BRIGHT,
@@ -18,22 +19,22 @@ def print_readable_conversation(transcript: str):
         "WSB": Fore.RED + Style.BRIGHT,
         "Moderator": Fore.WHITE,
     }
-    
+
     current_analyst = None
-    
+
     for line in lines:
         line = line.strip()
         if not line:
             continue
-            
+
         for analyst in analyst_colors:
             if line.startswith(f"{analyst}:") or line.startswith(f"**{analyst}:**"):
                 current_analyst = analyst
-                name_end = line.find(':') + 1
+                name_end = line.find(":") + 1
                 print(f"{analyst_colors[analyst]}{line[:name_end]}{Style.RESET_ALL}{line[name_end:]}")
                 break
         else:
-            if current_analyst and not any(marker in line for marker in ['===', '---', '***']):
+            if current_analyst and not any(marker in line for marker in ["===", "---", "***"]):
                 print(f"  {line}")
             else:
                 print(f"{Fore.WHITE}{Style.BRIGHT}{line}{Style.RESET_ALL}")
@@ -46,4 +47,4 @@ def get_signal_color(signal: str) -> str:
     elif signal.lower() == "bearish":
         return Fore.RED
     else:
-        return Fore.YELLOW 
+        return Fore.YELLOW

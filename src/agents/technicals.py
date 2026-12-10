@@ -12,7 +12,6 @@ import numpy as np
 from tools.api import get_prices, prices_to_df
 from utils.progress import progress
 
-
 PRICE_HISTORY_DAYS = 400
 TRADING_DAYS_PER_MONTH = 21
 TRADING_DAYS_PER_YEAR = 252
@@ -38,7 +37,9 @@ def technical_analyst_agent(state: AgentState):
         progress.update_status("technical_analyst_agent", ticker, "Analyzing price data")
 
         # The indicators need up to a year of history, whatever window the run asked for.
-        history_start = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=PRICE_HISTORY_DAYS)).strftime("%Y-%m-%d")
+        history_start = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=PRICE_HISTORY_DAYS)).strftime(
+            "%Y-%m-%d"
+        )
         prices = get_prices(
             ticker=ticker,
             start_date=min(start_date, history_start) if start_date else history_start,
@@ -219,7 +220,6 @@ def calculate_momentum_signals(prices_df):
     volume_ma = prices_df["volume"].rolling(21).mean()
     volume_momentum = prices_df["volume"] / volume_ma
 
-
     # 12-1 momentum: the return over the past year, leaving out the latest month (Jegadeesh and Titman, 1993).
     close = prices_df["close"]
     mom_12_1 = float("nan")
@@ -306,7 +306,6 @@ def calculate_stat_arb_signals(prices_df):
     kurt = returns.rolling(63).kurt()
 
     hurst = calculate_hurst_exponent(prices_df["close"])
-
 
     if hurst < 0.4 and skew.iloc[-1] > 1:
         signal = "bullish"

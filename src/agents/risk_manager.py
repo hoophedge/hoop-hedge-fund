@@ -37,7 +37,9 @@ def risk_management_agent(state: AgentState):
         positions = portfolio.get("positions", {})
         current_position_value = positions.get(ticker, {}).get("long", 0) * current_price
 
-        total_portfolio_value = portfolio.get("cash", 0) + sum(p.get("long", 0) * p.get("long_cost_basis", 0.0) for p in positions.values())
+        total_portfolio_value = portfolio.get("cash", 0) + sum(
+            p.get("long", 0) * p.get("long_cost_basis", 0.0) for p in positions.values()
+        )
 
         position_limit = total_portfolio_value * 0.20
 

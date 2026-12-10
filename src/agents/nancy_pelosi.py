@@ -35,19 +35,19 @@ def nancy_pelosi_agent(state: AgentState):
     data = state["data"]
     end_date = data["end_date"]
     tickers = data["tickers"]
-    
+
     analysis_data = {}
     pelosi_analysis = {}
-    
+
     for ticker in tickers:
         progress.update_status("nancy_pelosi_agent", ticker, "Fetching financial metrics")
         metrics = get_financial_metrics(ticker, end_date, period="annual", limit=5)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Gathering financial line items")
         financial_line_items = search_line_items(
             ticker,
             [
-                "revenue", 
+                "revenue",
                 "net_income",
                 "outstanding_shares",
                 "total_assets",
@@ -58,28 +58,28 @@ def nancy_pelosi_agent(state: AgentState):
             period="annual",
             limit=5,
         )
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Getting market cap")
         market_cap = get_market_cap(ticker, end_date)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Getting recent news")
         company_news = get_company_news(ticker, end_date, limit=100)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Fetching insider trading data")
         insider_trades = get_insider_trades(ticker, end_date, limit=100)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing legislation impact")
         legislation_analysis = analyze_legislation_impact(company_news, ticker)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing government contract potential")
         gov_contract_analysis = analyze_government_contracts(financial_line_items, company_news)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing policy trends")
         policy_analysis = analyze_policy_trends(company_news, ticker)
 
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing corporate insider trades")
         insider_activity = analyze_insider_activity(insider_trades, end_date)
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Reading House trade disclosures")
         congress_trades = get_congressional_trades(
             ticker,
@@ -88,7 +88,7 @@ def nancy_pelosi_agent(state: AgentState):
             on_progress=lambda status: progress.update_status("nancy_pelosi_agent", ticker, status),
         )
         congressional_trading = analyze_congressional_trading(congress_trades)
-        
+
         # Disclosed trades carry the signal. Headline keyword matches can only add a small tailwind.
         policy_bonus = min(
             MAX_POLICY_BONUS,
@@ -96,14 +96,14 @@ def nancy_pelosi_agent(state: AgentState):
         )
         total_score = min(10.0, 0.6 * congressional_trading["score"] + 0.4 * insider_activity["score"] + policy_bonus)
         max_possible_score = 10
-        
+
         if total_score >= 0.6 * max_possible_score:
             signal = "bullish"
         elif total_score <= 0.4 * max_possible_score:
             signal = "bearish"
         else:
             signal = "neutral"
-        
+
         analysis_data[ticker] = {
             "signal": signal,
             "score": total_score,
@@ -115,7 +115,7 @@ def nancy_pelosi_agent(state: AgentState):
             "congressional_trading": congressional_trading,
             "market_cap": market_cap,
         }
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Generating congressional trading analysis")
         pelosi_output = generate_pelosi_output(
             ticker=ticker,
@@ -123,29 +123,23 @@ def nancy_pelosi_agent(state: AgentState):
             model_name=state["metadata"]["model_name"],
             model_provider=state["metadata"]["model_provider"],
         )
-        
+
         pelosi_analysis[ticker] = {
             "signal": pelosi_output.signal,
             "confidence": pelosi_output.confidence,
             "reasoning": pelosi_output.reasoning,
         }
-        
+
         progress.update_status("nancy_pelosi_agent", ticker, "Done")
-    
-    message = HumanMessage(
-        content=json.dumps(pelosi_analysis),
-        name="nancy_pelosi_agent"
-    )
-    
+
+    message = HumanMessage(content=json.dumps(pelosi_analysis), name="nancy_pelosi_agent")
+
     if state["metadata"]["show_reasoning"]:
         show_agent_reasoning(pelosi_analysis, "Nancy Pelosi Agent")
-    
+
     state["data"]["analyst_signals"]["nancy_pelosi_agent"] = pelosi_analysis
-    
-    return {
-        "messages": [message],
-        "data": state["data"]
-    }
+
+    return {"messages": [message], "data": state["data"]}
 
 
 def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
@@ -154,33 +148,49 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
     Focus on identifying pre-public information about policy changes that could create profit opportunities.
     """
     if not company_news:
-        return {
-            "score": 0,
-            "details": "No news data available for legislation analysis"
-        }
-    
+        return {"score": 0, "details": "No news data available for legislation analysis"}
+
     legislation_keywords = [
-        "bill", "act", "legislation", "congress", "senate", "house", "regulation", 
-        "regulatory", "policy", "subsidies", "tax credit", "incentive", "stimulus",
-        "appropriation", "federal funding", "government program", "committee hearing",
-        "draft legislation", "upcoming vote", "markup session", "lobbying",
-        "earmark", "omnibus", "reconciliation"
+        "bill",
+        "act",
+        "legislation",
+        "congress",
+        "senate",
+        "house",
+        "regulation",
+        "regulatory",
+        "policy",
+        "subsidies",
+        "tax credit",
+        "incentive",
+        "stimulus",
+        "appropriation",
+        "federal funding",
+        "government program",
+        "committee hearing",
+        "draft legislation",
+        "upcoming vote",
+        "markup session",
+        "lobbying",
+        "earmark",
+        "omnibus",
+        "reconciliation",
     ]
-    
+
     score = 0
     relevant_news_count = 0
     positive_legislation_count = 0
     negative_legislation_count = 0
     details = []
-    
+
     for news in company_news:
         title_lower = news.title.lower()
-        
+
         if any(keyword in title_lower for keyword in legislation_keywords):
             relevant_news_count += 1
-            
-            sentiment = news.sentiment if hasattr(news, 'sentiment') and news.sentiment else "neutral"
-            
+
+            sentiment = news.sentiment if hasattr(news, "sentiment") and news.sentiment else "neutral"
+
             if sentiment == "positive":
                 positive_legislation_count += 1
                 score += 1
@@ -189,16 +199,18 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
                 negative_legislation_count += 1
                 score -= 1
                 details.append(f"Negative legislation impact: {news.title}")
-    
+
     if relevant_news_count > 5:
         score += 1
         details.append(f"High legislative activity: {relevant_news_count} relevant news items")
-    
+
     net_sentiment = positive_legislation_count - negative_legislation_count
-    
+
     if net_sentiment > 3:
         score += 3
-        details.append(f"Highly favorable legislative outlook: +{net_sentiment} - positions before public awareness advisable")
+        details.append(
+            f"Highly favorable legislative outlook: +{net_sentiment} - positions before public awareness advisable"
+        )
     elif net_sentiment > 0:
         score += 2
         details.append(f"Positive legislative outlook: +{net_sentiment} - early strategic positioning recommended")
@@ -208,20 +220,20 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
     elif net_sentiment < 0:
         score -= 1
         details.append(f"Negative legislative outlook: {net_sentiment} - portfolio adjustments may be prudent")
-    
+
     return {
         "score": max(0, score),
         "details": "; ".join(details) if details else "No significant legislative impacts detected",
         "relevant_news_count": relevant_news_count,
         "positive_legislation_count": positive_legislation_count,
-        "negative_legislation_count": negative_legislation_count
+        "negative_legislation_count": negative_legislation_count,
     }
 
 
 def analyze_government_contracts(financial_line_items: list, company_news: list) -> dict:
     """
     Analyze company's potential for securing government contracts.
-    
+
     Looks for:
     1. History of government contracting
     2. Mentions of potential contracts in news
@@ -230,14 +242,28 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
     """
     score = 0
     details = []
-    
+
     contract_keywords = [
-        "contract", "procurement", "award", "bid", "tender", "government deal", 
-        "federal contract", "defense contract", "agency award", "government client",
-        "government purchase", "government supplier", "vendor", "appropriation",
-        "request for proposal", "RFP", "no-bid contract", "sole source"
+        "contract",
+        "procurement",
+        "award",
+        "bid",
+        "tender",
+        "government deal",
+        "federal contract",
+        "defense contract",
+        "agency award",
+        "government client",
+        "government purchase",
+        "government supplier",
+        "vendor",
+        "appropriation",
+        "request for proposal",
+        "RFP",
+        "no-bid contract",
+        "sole source",
     ]
-    
+
     contract_news_count = 0
     if company_news:
         for news in company_news:
@@ -245,73 +271,101 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
             if any(keyword in title_lower for keyword in contract_keywords):
                 contract_news_count += 1
                 details.append(f"Contract potential indicated in news: {news.title}")
-    
+
     if contract_news_count > 3:
         score += 3
         details.append(f"Significant contract news: {contract_news_count} related items")
     elif contract_news_count > 0:
         score += 1
         details.append(f"Some contract news: {contract_news_count} related items")
-    
+
     if financial_line_items and len(financial_line_items) > 0:
-        if hasattr(financial_line_items[0], 'goodwill_and_intangible_assets') and financial_line_items[0].goodwill_and_intangible_assets:
-            goodwill_to_assets_ratio = financial_line_items[0].goodwill_and_intangible_assets / financial_line_items[0].total_assets if financial_line_items[0].total_assets else 0
-            
+        if (
+            hasattr(financial_line_items[0], "goodwill_and_intangible_assets")
+            and financial_line_items[0].goodwill_and_intangible_assets
+        ):
+            goodwill_to_assets_ratio = (
+                financial_line_items[0].goodwill_and_intangible_assets / financial_line_items[0].total_assets
+                if financial_line_items[0].total_assets
+                else 0
+            )
+
             if goodwill_to_assets_ratio > 0.3:
                 score += 1
-                details.append(f"High goodwill ratio ({goodwill_to_assets_ratio:.2f}) suggests acquisitions of contracted businesses")
-        
-        revenues = [item.revenue for item in financial_line_items if hasattr(item, 'revenue') and item.revenue is not None]
+                details.append(
+                    f"High goodwill ratio ({goodwill_to_assets_ratio:.2f}) suggests acquisitions of contracted businesses"
+                )
+
+        revenues = [
+            item.revenue for item in financial_line_items if hasattr(item, "revenue") and item.revenue is not None
+        ]
         if len(revenues) >= 3:
-            revenue_volatility = sum(abs((revenues[i] / revenues[i+1]) - 1) for i in range(len(revenues)-1)) / (len(revenues)-1) if all(r > 0 for r in revenues) else 1
-            
+            revenue_volatility = (
+                sum(abs((revenues[i] / revenues[i + 1]) - 1) for i in range(len(revenues) - 1)) / (len(revenues) - 1)
+                if all(r > 0 for r in revenues)
+                else 1
+            )
+
             if revenue_volatility < 0.1:
                 score += 2
-                details.append(f"Highly stable revenue pattern (volatility: {revenue_volatility:.2f}) suggests long-term contracts")
+                details.append(
+                    f"Highly stable revenue pattern (volatility: {revenue_volatility:.2f}) suggests long-term contracts"
+                )
             elif revenue_volatility < 0.2:
                 score += 1
-                details.append(f"Relatively stable revenue (volatility: {revenue_volatility:.2f}) suggests possible contract base")
-    
+                details.append(
+                    f"Relatively stable revenue (volatility: {revenue_volatility:.2f}) suggests possible contract base"
+                )
+
     if score >= 4:
         details.append("Strong government contracting position represents significant profit opportunity")
     elif score >= 2:
         details.append("Moderate government contracting potential indicates possible profit opportunity")
-    
+
     return {
         "score": score,
-        "details": "; ".join(details) if details else "No significant government contract potential detected"
+        "details": "; ".join(details) if details else "No significant government contract potential detected",
     }
 
 
 def analyze_policy_trends(company_news: list, ticker: str) -> dict:
     """
     Analyze broader policy trends that might affect the company's prospects
-    
+
     Examines sector-wide policy changes, regulatory environments,
     and government priorities that could impact future performance.
     """
     score = 0
     details = []
-    
+
     policy_areas = {
-        'technology': ['tech', 'technology', 'software', 'data', 'privacy', 'cybersecurity', 'ai', 'artificial intelligence'],
-        'healthcare': ['health', 'medical', 'medicare', 'medicaid', 'affordable care', 'pharma', 'drug', 'vaccine'],
-        'finance': ['bank', 'financial', 'credit', 'loan', 'interest rate', 'federal reserve', 'treasury'],
-        'energy': ['energy', 'oil', 'gas', 'renewable', 'solar', 'wind', 'climate', 'carbon', 'emissions'],
-        'infrastructure': ['infrastructure', 'construction', 'transportation', 'highway', 'bridge', 'road', 'rail'],
-        'defense': ['defense', 'military', 'security', 'weapons', 'contractor', 'army', 'navy', 'air force']
+        "technology": [
+            "tech",
+            "technology",
+            "software",
+            "data",
+            "privacy",
+            "cybersecurity",
+            "ai",
+            "artificial intelligence",
+        ],
+        "healthcare": ["health", "medical", "medicare", "medicaid", "affordable care", "pharma", "drug", "vaccine"],
+        "finance": ["bank", "financial", "credit", "loan", "interest rate", "federal reserve", "treasury"],
+        "energy": ["energy", "oil", "gas", "renewable", "solar", "wind", "climate", "carbon", "emissions"],
+        "infrastructure": ["infrastructure", "construction", "transportation", "highway", "bridge", "road", "rail"],
+        "defense": ["defense", "military", "security", "weapons", "contractor", "army", "navy", "air force"],
     }
-    
+
     policy_area_counts = {area: 0 for area in policy_areas}
     trending_policy_areas = []
-    
+
     for news in company_news:
         title_lower = news.title.lower()
-        
+
         for area, keywords in policy_areas.items():
             if any(keyword in title_lower for keyword in keywords):
                 policy_area_counts[area] += 1
-    
+
     for area, count in policy_area_counts.items():
         if count > 5:
             trending_policy_areas.append(area)
@@ -321,26 +375,22 @@ def analyze_policy_trends(company_news: list, ticker: str) -> dict:
             trending_policy_areas.append(area)
             score += 0.5
             details.append(f"Some {area} policy activity: {count} news items - worth monitoring closely")
-    
-    priority_sectors = ['infrastructure', 'technology', 'healthcare', 'energy']
+
+    priority_sectors = ["infrastructure", "technology", "healthcare", "energy"]
     if any(area in priority_sectors for area in trending_policy_areas):
         score += 2
-        details.append(f"Company in high-priority policy sectors: {[area for area in trending_policy_areas if area in priority_sectors]} - favorable positioning")
-    
+        details.append(
+            f"Company in high-priority policy sectors: {[area for area in trending_policy_areas if area in priority_sectors]} - favorable positioning"
+        )
+
     if len(trending_policy_areas) > 1:
         score += 1
         details.append(f"Multiple policy areas ({', '.join(trending_policy_areas)}) create cross-sector opportunities")
-    
+
     if not company_news:
-        return {
-            "score": 0,
-            "details": "No news data available for policy trend analysis"
-        }
-    
-    return {
-        "score": score,
-        "details": "; ".join(details) if details else "No significant policy trends detected"
-    }
+        return {"score": 0, "details": "No news data available for policy trend analysis"}
+
+    return {"score": score, "details": "; ".join(details) if details else "No significant policy trends detected"}
 
 
 def analyze_insider_activity(insider_trades: list, end_date: str) -> dict:
@@ -350,7 +400,11 @@ def analyze_insider_activity(insider_trades: list, end_date: str) -> dict:
     Purchases count for more than sales: insiders sell for many reasons and buy for one.
     """
     cutoff = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d")
-    recent = [trade for trade in insider_trades or [] if trade.transaction_date and trade.transaction_date >= cutoff and trade.transaction_shares]
+    recent = [
+        trade
+        for trade in insider_trades or []
+        if trade.transaction_date and trade.transaction_date >= cutoff and trade.transaction_shares
+    ]
     buys = sum(1 for trade in recent if trade.transaction_shares > 0)
     sells = sum(1 for trade in recent if trade.transaction_shares < 0)
 
@@ -407,10 +461,11 @@ def generate_pelosi_output(
     model_provider: str,
 ) -> NancyPelosiSignal:
     """Generate congressional trading style investment decision from LLM."""
-    template = ChatPromptTemplate.from_messages([
-        (
-            "system",
-            """You analyze stocks based on information advantage and policy knowledge:
+    template = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                """You analyze stocks based on information advantage and policy knowledge:
 
             1. Identify regulatory arbitrage opportunities where policy knowledge creates profit
             2. Evaluate companies positioned to benefit from upcoming legislation
@@ -426,11 +481,11 @@ def generate_pelosi_output(
             - Leverage information advantages legally but aggressively
             
             Your analysis is purely profit-focused, logical, and direct. You prioritize identifying information asymmetry that creates actionable trading opportunities.
-            """
-        ),
-        (
-            "human",
-            """Based on the following analysis, create an investment signal.
+            """,
+            ),
+            (
+                "human",
+                """Based on the following analysis, create an investment signal.
 
             The congressional_trading section lists real trades disclosed by House members. Members may file
             up to 45 days after trading, so the trades are not fresh. The insider_activity section counts
@@ -447,14 +502,12 @@ def generate_pelosi_output(
               "confidence": float (0-100),
               "reasoning": "string"
             }}
-            """
-        )
-    ])
+            """,
+            ),
+        ]
+    )
 
-    prompt = template.invoke({
-        "analysis_data": json.dumps(analysis_data, indent=2),
-        "ticker": ticker
-    })
+    prompt = template.invoke({"analysis_data": json.dumps(analysis_data, indent=2), "ticker": ticker})
 
     def create_default_signal():
         return NancyPelosiSignal(signal="neutral", confidence=0.0, reasoning="Error in analysis, defaulting to neutral")
@@ -466,4 +519,4 @@ def generate_pelosi_output(
         pydantic_model=NancyPelosiSignal,
         agent_name="nancy_pelosi_agent",
         default_factory=create_default_signal,
-    ) 
+    )

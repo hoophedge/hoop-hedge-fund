@@ -74,15 +74,17 @@ class Backtester:
                     "short": 0,
                     "long_cost_basis": 0.0,
                     "short_cost_basis": 0.0,
-                    "short_margin_used": 0.0
-                } for ticker in tickers
+                    "short_margin_used": 0.0,
+                }
+                for ticker in tickers
             },
             "realized_gains": {
                 ticker: {
                     "long": 0.0,
                     "short": 0.0,
-                } for ticker in tickers
-            }
+                }
+                for ticker in tickers
+            },
         }
 
     def execute_trade(self, ticker: str, action: str, quantity: float, current_price: float):
@@ -296,12 +298,12 @@ class Backtester:
         dates = pd.date_range(self.start_date, self.end_date, freq="B")
         table_rows = []
         performance_metrics = {
-            'sharpe_ratio': None,
-            'sortino_ratio': None,
-            'max_drawdown': None,
-            'long_short_ratio': None,
-            'gross_exposure': None,
-            'net_exposure': None
+            "sharpe_ratio": None,
+            "sortino_ratio": None,
+            "max_drawdown": None,
+            "long_short_ratio": None,
+            "gross_exposure": None,
+            "net_exposure": None,
         }
 
         print("\nStarting backtest...")
@@ -340,8 +342,13 @@ class Backtester:
 
             table_rows.extend(
                 self._table_rows(
-                    current_date_str, current_prices, decisions, executed_trades,
-                    output["analyst_signals"], total_value, performance_metrics,
+                    current_date_str,
+                    current_prices,
+                    decisions,
+                    executed_trades,
+                    output["analyst_signals"],
+                    total_value,
+                    performance_metrics,
                 )
             )
             print_backtest_results(table_rows)
@@ -371,23 +378,29 @@ class Backtester:
         long_exposure = sum(self.portfolio["positions"][t]["long"] * current_prices[t] for t in self.tickers)
         short_exposure = sum(self.portfolio["positions"][t]["short"] * current_prices[t] for t in self.tickers)
 
-        self.portfolio_values.append({
-            "Date": current_date,
-            "Portfolio Value": total_value,
-            "Long Exposure": long_exposure,
-            "Short Exposure": short_exposure,
-            "Gross Exposure": long_exposure + short_exposure,
-            "Net Exposure": long_exposure - short_exposure,
-            "Long/Short Ratio": long_exposure / short_exposure if short_exposure > 1e-9 else float('inf'),
-        })
+        self.portfolio_values.append(
+            {
+                "Date": current_date,
+                "Portfolio Value": total_value,
+                "Long Exposure": long_exposure,
+                "Short Exposure": short_exposure,
+                "Gross Exposure": long_exposure + short_exposure,
+                "Net Exposure": long_exposure - short_exposure,
+                "Long/Short Ratio": long_exposure / short_exposure if short_exposure > 1e-9 else float("inf"),
+            }
+        )
         return total_value
 
-    def _table_rows(self, date_str, current_prices, decisions, executed_trades, analyst_signals, total_value, performance_metrics):
+    def _table_rows(
+        self, date_str, current_prices, decisions, executed_trades, analyst_signals, total_value, performance_metrics
+    ):
         """Build the day's printed rows: one per ticker, then a summary row."""
         date_rows = []
 
         for ticker in self.tickers:
-            ticker_signals = [signals[ticker].get("signal", "").lower() for signals in analyst_signals.values() if ticker in signals]
+            ticker_signals = [
+                signals[ticker].get("signal", "").lower() for signals in analyst_signals.values() if ticker in signals
+            ]
             pos = self.portfolio["positions"][ticker]
 
             date_rows.append(
@@ -454,9 +467,9 @@ class Backtester:
             if downside_std > 1e-12:
                 performance_metrics["sortino_ratio"] = np.sqrt(252) * (mean_excess_return / downside_std)
             else:
-                performance_metrics["sortino_ratio"] = float('inf') if mean_excess_return > 0 else 0
+                performance_metrics["sortino_ratio"] = float("inf") if mean_excess_return > 0 else 0
         else:
-            performance_metrics["sortino_ratio"] = float('inf') if mean_excess_return > 0 else 0
+            performance_metrics["sortino_ratio"] = float("inf") if mean_excess_return > 0 else 0
 
         rolling_max = values_df["Portfolio Value"].cummax()
         drawdown = (values_df["Portfolio Value"] - rolling_max) / rolling_max
@@ -474,14 +487,14 @@ class Backtester:
             return performance_df
 
         final_portfolio_value = performance_df["Portfolio Value"].iloc[-1]
-        total_realized_gains = sum(
-            self.portfolio["realized_gains"][ticker]["long"] for ticker in self.tickers
-        )
+        total_realized_gains = sum(self.portfolio["realized_gains"][ticker]["long"] for ticker in self.tickers)
         total_return = ((final_portfolio_value - self.initial_capital) / self.initial_capital) * 100
 
         print(f"\n{Fore.WHITE}{Style.BRIGHT}PORTFOLIO PERFORMANCE SUMMARY:{Style.RESET_ALL}")
         print(f"Total Return: {Fore.GREEN if total_return >= 0 else Fore.RED}{total_return:.2f}%{Style.RESET_ALL}")
-        print(f"Total Realized Gains/Losses: {Fore.GREEN if total_realized_gains >= 0 else Fore.RED}${total_realized_gains:,.2f}{Style.RESET_ALL}")
+        print(
+            f"Total Realized Gains/Losses: {Fore.GREEN if total_realized_gains >= 0 else Fore.RED}${total_realized_gains:,.2f}{Style.RESET_ALL}"
+        )
 
         plt.figure(figsize=(12, 6))
         plt.plot(performance_df.index, performance_df["Portfolio Value"], color="blue")
@@ -507,7 +520,9 @@ class Backtester:
         max_drawdown = drawdown.min()
         max_drawdown_date = drawdown.idxmin()
         if pd.notnull(max_drawdown_date):
-            print(f"Maximum Drawdown: {Fore.RED}{max_drawdown * 100:.2f}%{Style.RESET_ALL} (on {max_drawdown_date.strftime('%Y-%m-%d')})")
+            print(
+                f"Maximum Drawdown: {Fore.RED}{max_drawdown * 100:.2f}%{Style.RESET_ALL} (on {max_drawdown_date.strftime('%Y-%m-%d')})"
+            )
         else:
             print(f"Maximum Drawdown: {Fore.RED}0.00%{Style.RESET_ALL}")
 
@@ -523,13 +538,17 @@ class Backtester:
         if avg_loss != 0:
             win_loss_ratio = avg_win / avg_loss
         else:
-            win_loss_ratio = float('inf') if avg_win > 0 else 0
+            win_loss_ratio = float("inf") if avg_win > 0 else 0
         print(f"Win/Loss Ratio: {Fore.GREEN}{win_loss_ratio:.2f}{Style.RESET_ALL}")
 
         returns_binary = (performance_df["Daily Return"] > 0).astype(int)
         if len(returns_binary) > 0:
-            max_consecutive_wins = max((len(list(g)) for k, g in itertools.groupby(returns_binary) if k == 1), default=0)
-            max_consecutive_losses = max((len(list(g)) for k, g in itertools.groupby(returns_binary) if k == 0), default=0)
+            max_consecutive_wins = max(
+                (len(list(g)) for k, g in itertools.groupby(returns_binary) if k == 1), default=0
+            )
+            max_consecutive_losses = max(
+                (len(list(g)) for k, g in itertools.groupby(returns_binary) if k == 0), default=0
+            )
         else:
             max_consecutive_wins = 0
             max_consecutive_losses = 0
@@ -575,18 +594,17 @@ if __name__ == "__main__":
         help="Margin ratio for short positions, e.g. 0.5 for 50% (default: 0.5)",
     )
     parser.add_argument(
-        "--crypto",
-        action="store_true",
-        help="Analyze cryptocurrency instead of stocks (append -USD to ticker symbols)"
+        "--crypto", action="store_true", help="Analyze cryptocurrency instead of stocks (append -USD to ticker symbols)"
     )
 
     args = parser.parse_args()
 
     tickers = [ticker.strip() for ticker in args.tickers.split(",")] if args.tickers else []
-    
+
     if args.crypto:
-        tickers = [ticker if ("-USD" in ticker.upper() or "/USD" in ticker.upper()) 
-                  else f"{ticker}-USD" for ticker in tickers]
+        tickers = [
+            ticker if ("-USD" in ticker.upper() or "/USD" in ticker.upper()) else f"{ticker}-USD" for ticker in tickers
+        ]
 
     selected_analysts = None
     choices = questionary.checkbox(
@@ -617,12 +635,14 @@ if __name__ == "__main__":
     model_choice = questionary.select(
         "Select your LLM model:",
         choices=[questionary.Choice(display, value=value) for display, value, _ in LLM_ORDER],
-        style=questionary.Style([
-            ("selected", "fg:green bold"),
-            ("pointer", "fg:green bold"),
-            ("highlighted", "fg:green"),
-            ("answer", "fg:green bold"),
-        ])
+        style=questionary.Style(
+            [
+                ("selected", "fg:green bold"),
+                ("pointer", "fg:green bold"),
+                ("highlighted", "fg:green"),
+                ("answer", "fg:green bold"),
+            ]
+        ),
     ).ask()
 
     if not model_choice:
@@ -632,7 +652,9 @@ if __name__ == "__main__":
         model_info = get_model_info(model_choice)
         if model_info:
             model_provider = model_info.provider.value
-            print(f"\nSelected {Fore.CYAN}{model_provider}{Style.RESET_ALL} model: {Fore.GREEN + Style.BRIGHT}{model_choice}{Style.RESET_ALL}\n")
+            print(
+                f"\nSelected {Fore.CYAN}{model_provider}{Style.RESET_ALL} model: {Fore.GREEN + Style.BRIGHT}{model_choice}{Style.RESET_ALL}\n"
+            )
         else:
             model_provider = "Unknown"
             print(f"\nSelected model: {Fore.GREEN + Style.BRIGHT}{model_choice}{Style.RESET_ALL}\n")
@@ -647,7 +669,7 @@ if __name__ == "__main__":
         model_provider=model_provider,
         selected_analysts=selected_analysts,
         initial_margin_requirement=args.margin_requirement,
-        is_crypto=args.crypto
+        is_crypto=args.crypto,
     )
 
     performance_metrics = backtester.run_backtest()

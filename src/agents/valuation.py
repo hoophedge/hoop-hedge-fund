@@ -26,7 +26,7 @@ def valuation_agent(state: AgentState):
         if not financial_metrics:
             progress.update_status("valuation_agent", ticker, "Failed: No financial metrics found")
             continue
-        
+
         metrics = financial_metrics[0]
 
         progress.update_status("valuation_agent", ticker, "Gathering line items")
@@ -52,12 +52,16 @@ def valuation_agent(state: AgentState):
         previous_financial_line_item = financial_line_items[1]
 
         progress.update_status("valuation_agent", ticker, "Calculating owner earnings")
-        if (hasattr(current_financial_line_item, 'working_capital') and 
-            hasattr(previous_financial_line_item, 'working_capital') and
-            current_financial_line_item.working_capital is not None and 
-            previous_financial_line_item.working_capital is not None):
-            
-            working_capital_change = current_financial_line_item.working_capital - previous_financial_line_item.working_capital
+        if (
+            hasattr(current_financial_line_item, "working_capital")
+            and hasattr(previous_financial_line_item, "working_capital")
+            and current_financial_line_item.working_capital is not None
+            and previous_financial_line_item.working_capital is not None
+        ):
+
+            working_capital_change = (
+                current_financial_line_item.working_capital - previous_financial_line_item.working_capital
+            )
         else:
             working_capital_change = 0
             progress.update_status("valuation_agent", ticker, "Note: Working capital data not available")
@@ -105,7 +109,9 @@ def valuation_agent(state: AgentState):
         }
 
         reasoning["owner_earnings_analysis"] = {
-            "signal": ("bullish" if owner_earnings_gap > 0.15 else "bearish" if owner_earnings_gap < -0.15 else "neutral"),
+            "signal": (
+                "bullish" if owner_earnings_gap > 0.15 else "bearish" if owner_earnings_gap < -0.15 else "neutral"
+            ),
             "details": f"Owner Earnings Value: ${owner_earnings_value:,.2f}, Market Cap: ${market_cap:,.2f}, Gap: {owner_earnings_gap:.1%}",
         }
 
@@ -172,7 +178,7 @@ def calculate_owner_earnings_value(
 
     if owner_earnings <= 0:
         return 0
-        
+
     if growth_rate is None:
         growth_rate = 0.05
 
@@ -206,16 +212,16 @@ def calculate_intrinsic_value(
     """
     if free_cash_flow is None or not isinstance(free_cash_flow, (int, float)):
         return 0
-        
+
     if growth_rate is None:
         growth_rate = 0.05
-        
+
     if terminal_growth_rate is None:
         terminal_growth_rate = 0.02
-        
+
     if discount_rate is None:
         discount_rate = 0.10
-    
+
     cash_flows = [free_cash_flow * (1 + growth_rate) ** i for i in range(num_years)]
 
     present_values = []

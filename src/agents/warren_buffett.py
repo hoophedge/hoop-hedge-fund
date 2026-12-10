@@ -241,7 +241,9 @@ def calculate_intrinsic_value(financial_line_items: list) -> dict[str, any]:
         present_value = future_earnings / (1 + discount_rate) ** year
         future_value += present_value
 
-    terminal_value = (owner_earnings * (1 + growth_rate) ** projection_years * terminal_multiple) / (1 + discount_rate) ** projection_years
+    terminal_value = (owner_earnings * (1 + growth_rate) ** projection_years * terminal_multiple) / (
+        1 + discount_rate
+    ) ** projection_years
     intrinsic_value = future_value + terminal_value
 
     return {
@@ -304,19 +306,18 @@ def generate_buffett_output(
         ]
     )
 
-    prompt = template.invoke({
-        "analysis_data": json.dumps(analysis_data, indent=2), 
-        "ticker": ticker
-      })
+    prompt = template.invoke({"analysis_data": json.dumps(analysis_data, indent=2), "ticker": ticker})
 
     def create_default_warren_buffett_signal():
-        return WarrenBuffettSignal(signal="neutral", confidence=0.0, reasoning="Error in analysis, defaulting to neutral")
+        return WarrenBuffettSignal(
+            signal="neutral", confidence=0.0, reasoning="Error in analysis, defaulting to neutral"
+        )
 
     return call_llm(
-        prompt=prompt, 
-        model_name=model_name, 
-        model_provider=model_provider, 
-        pydantic_model=WarrenBuffettSignal, 
-        agent_name="warren_buffett_agent", 
+        prompt=prompt,
+        model_name=model_name,
+        model_provider=model_provider,
+        pydantic_model=WarrenBuffettSignal,
+        agent_name="warren_buffett_agent",
         default_factory=create_default_warren_buffett_signal,
-        )
+    )

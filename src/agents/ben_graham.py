@@ -37,7 +37,24 @@ def ben_graham_agent(state: AgentState):
         metrics = get_financial_metrics(ticker, end_date, period="annual", limit=10)
 
         progress.update_status("ben_graham_agent", ticker, "Gathering financial line items")
-        financial_line_items = search_line_items(ticker, ["earnings_per_share", "revenue", "net_income", "book_value_per_share", "total_assets", "total_liabilities", "current_assets", "current_liabilities", "dividends_and_other_cash_distributions", "outstanding_shares"], end_date, period="annual", limit=10)
+        financial_line_items = search_line_items(
+            ticker,
+            [
+                "earnings_per_share",
+                "revenue",
+                "net_income",
+                "book_value_per_share",
+                "total_assets",
+                "total_liabilities",
+                "current_assets",
+                "current_liabilities",
+                "dividends_and_other_cash_distributions",
+                "outstanding_shares",
+            ],
+            end_date,
+            period="annual",
+            limit=10,
+        )
 
         progress.update_status("ben_graham_agent", ticker, "Getting market cap")
         market_cap = get_market_cap(ticker, end_date)
@@ -61,7 +78,14 @@ def ben_graham_agent(state: AgentState):
         else:
             signal = "neutral"
 
-        analysis_data[ticker] = {"signal": signal, "score": total_score, "max_score": max_possible_score, "earnings_analysis": earnings_analysis, "strength_analysis": strength_analysis, "valuation_analysis": valuation_analysis}
+        analysis_data[ticker] = {
+            "signal": signal,
+            "score": total_score,
+            "max_score": max_possible_score,
+            "earnings_analysis": earnings_analysis,
+            "strength_analysis": strength_analysis,
+            "valuation_analysis": valuation_analysis,
+        }
 
         progress.update_status("ben_graham_agent", ticker, "Generating Graham-style analysis")
         graham_output = generate_graham_output(
@@ -71,7 +95,11 @@ def ben_graham_agent(state: AgentState):
             model_provider=state["metadata"]["model_provider"],
         )
 
-        graham_analysis[ticker] = {"signal": graham_output.signal, "confidence": graham_output.confidence, "reasoning": graham_output.reasoning}
+        graham_analysis[ticker] = {
+            "signal": graham_output.signal,
+            "confidence": graham_output.confidence,
+            "reasoning": graham_output.reasoning,
+        }
 
         progress.update_status("ben_graham_agent", ticker, "Done")
 
@@ -100,7 +128,7 @@ def analyze_earnings_stability(metrics: list, financial_line_items: list) -> dic
 
     eps_vals = []
     for item in financial_line_items:
-        if hasattr(item, 'earnings_per_share') and item.earnings_per_share is not None:
+        if hasattr(item, "earnings_per_share") and item.earnings_per_share is not None:
             eps_vals.append(item.earnings_per_share)
 
     if len(eps_vals) < 2:
@@ -142,13 +170,13 @@ def analyze_financial_strength(metrics: list, financial_line_items: list) -> dic
 
     current_assets = 0
     current_liabilities = 0
-    
-    if hasattr(latest_item, 'current_assets') and latest_item.current_assets is not None:
+
+    if hasattr(latest_item, "current_assets") and latest_item.current_assets is not None:
         current_assets = latest_item.current_assets
-    
-    if hasattr(latest_item, 'current_liabilities') and latest_item.current_liabilities is not None:
+
+    if hasattr(latest_item, "current_liabilities") and latest_item.current_liabilities is not None:
         current_liabilities = latest_item.current_liabilities
-        
+
     current_ratio = None
     if current_assets and current_liabilities:
         current_ratio = current_assets / current_liabilities
@@ -163,13 +191,13 @@ def analyze_financial_strength(metrics: list, financial_line_items: list) -> dic
     else:
         details.append("Current ratio could not be calculated (missing data)")
 
-    if hasattr(latest_item, 'total_assets') and latest_item.total_assets is not None:
+    if hasattr(latest_item, "total_assets") and latest_item.total_assets is not None:
         total_assets = latest_item.total_assets
     else:
         details.append("Cannot compute debt ratio (missing total_assets).")
         return {"score": score, "details": "; ".join(details)}
 
-    if hasattr(latest_item, 'total_liabilities') and latest_item.total_liabilities is not None:
+    if hasattr(latest_item, "total_liabilities") and latest_item.total_liabilities is not None:
         total_liabilities = latest_item.total_liabilities
     else:
         details.append("Cannot compute debt ratio (missing total_liabilities).")
@@ -188,7 +216,11 @@ def analyze_financial_strength(metrics: list, financial_line_items: list) -> dic
     else:
         details.append("Cannot compute debt ratio (missing total_assets).")
 
-    div_periods = [item.dividends_and_other_cash_distributions for item in financial_line_items if item.dividends_and_other_cash_distributions is not None]
+    div_periods = [
+        item.dividends_and_other_cash_distributions
+        for item in financial_line_items
+        if item.dividends_and_other_cash_distributions is not None
+    ]
     if div_periods:
         div_paid_years = sum(1 for d in div_periods if d > 0)
         if div_paid_years > 0:
@@ -216,25 +248,25 @@ def analyze_valuation_graham(metrics: list, financial_line_items: list, market_c
         return {"score": 0, "details": "Insufficient data for Graham valuation"}
 
     latest = financial_line_items[0]
-    
+
     current_assets = 0
-    if hasattr(latest, 'current_assets') and latest.current_assets is not None:
+    if hasattr(latest, "current_assets") and latest.current_assets is not None:
         current_assets = latest.current_assets
-        
+
     total_liabilities = 0
-    if hasattr(latest, 'total_liabilities') and latest.total_liabilities is not None:
+    if hasattr(latest, "total_liabilities") and latest.total_liabilities is not None:
         total_liabilities = latest.total_liabilities
-        
+
     book_value_ps = 0
-    if hasattr(latest, 'book_value_per_share') and latest.book_value_per_share is not None:
+    if hasattr(latest, "book_value_per_share") and latest.book_value_per_share is not None:
         book_value_ps = latest.book_value_per_share
-        
+
     eps = 0
-    if hasattr(latest, 'earnings_per_share') and latest.earnings_per_share is not None:
+    if hasattr(latest, "earnings_per_share") and latest.earnings_per_share is not None:
         eps = latest.earnings_per_share
-        
+
     shares_outstanding = 0
-    if hasattr(latest, 'outstanding_shares') and latest.outstanding_shares is not None:
+    if hasattr(latest, "outstanding_shares") and latest.outstanding_shares is not None:
         shares_outstanding = latest.outstanding_shares
 
     details = []
@@ -297,10 +329,11 @@ def generate_graham_output(
     - Return the result in a JSON structure: { signal, confidence, reasoning }.
     """
 
-    template = ChatPromptTemplate.from_messages([
-        (
-            "system",
-            """You are a Benjamin Graham AI agent, making investment decisions using his principles:
+    template = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                """You are a Benjamin Graham AI agent, making investment decisions using his principles:
             1. Insist on a margin of safety by buying below intrinsic value (e.g., using Graham Number, net-net).
             2. Emphasize the company's financial strength (low leverage, ample current assets).
             3. Prefer stable earnings over multiple years.
@@ -308,11 +341,11 @@ def generate_graham_output(
             5. Avoid speculative or high-growth assumptions; focus on proven metrics.
                         
             Return a rational recommendation: bullish, bearish, or neutral, with a confidence level (0-100) and concise reasoning.
-            """
-        ),
-        (
-            "human",
-            """Based on the following analysis, create a Graham-style investment signal:
+            """,
+            ),
+            (
+                "human",
+                """Based on the following analysis, create a Graham-style investment signal:
 
             Analysis Data for {ticker}:
             {analysis_data}
@@ -323,17 +356,17 @@ def generate_graham_output(
               "confidence": float (0-100),
               "reasoning": "string"
             }}
-            """
-        )
-    ])
+            """,
+            ),
+        ]
+    )
 
-    prompt = template.invoke({
-        "analysis_data": json.dumps(analysis_data, indent=2),
-        "ticker": ticker
-    })
+    prompt = template.invoke({"analysis_data": json.dumps(analysis_data, indent=2), "ticker": ticker})
 
     def create_default_ben_graham_signal():
-        return BenGrahamSignal(signal="neutral", confidence=0.0, reasoning="Error in generating analysis; defaulting to neutral.")
+        return BenGrahamSignal(
+            signal="neutral", confidence=0.0, reasoning="Error in generating analysis; defaulting to neutral."
+        )
 
     return call_llm(
         prompt=prompt,

@@ -78,7 +78,9 @@ def _fetch_report_trades(year: int, doc_id: str) -> list[dict] | None:
     from pypdf import PdfReader
 
     try:
-        response = requests.get(f"{BASE_URL}/ptr-pdfs/{year}/{doc_id}.pdf", headers=HEADERS, timeout=REQUEST_TIMEOUT_SECONDS)
+        response = requests.get(
+            f"{BASE_URL}/ptr-pdfs/{year}/{doc_id}.pdf", headers=HEADERS, timeout=REQUEST_TIMEOUT_SECONDS
+        )
         response.raise_for_status()
         reader = PdfReader(io.BytesIO(response.content))
         return parse_report_text("\n".join(page.extract_text() or "" for page in reader.pages))
@@ -90,7 +92,11 @@ def _fetch_report_trades(year: int, doc_id: str) -> list[dict] | None:
 def _load_year(year: int, on_progress=None) -> list[dict]:
     """Return every trade filed in a year, downloading only the reports not seen before."""
     cache_file = CACHE_DIR / f"{year}.json"
-    cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {"checked_at": None, "reports": {}}
+    cache = (
+        json.loads(cache_file.read_text(encoding="utf-8"))
+        if cache_file.exists()
+        else {"checked_at": None, "reports": {}}
+    )
 
     checked_at = cache["checked_at"] and datetime.fromisoformat(cache["checked_at"])
     if checked_at and datetime.now() - checked_at < INDEX_MAX_AGE:
@@ -114,7 +120,13 @@ def _load_year(year: int, on_progress=None) -> list[dict]:
             filing_date = datetime.strptime(row["FilingDate"], "%m/%d/%Y").strftime("%Y-%m-%d")
             member = " ".join(part for part in (row["First"], row["Last"], row["Suffix"]) if part)
             cache["reports"][row["DocID"]] = [
-                {**trade, "member": member, "district": row["StateDst"], "filing_date": filing_date, "doc_id": row["DocID"]}
+                {
+                    **trade,
+                    "member": member,
+                    "district": row["StateDst"],
+                    "filing_date": filing_date,
+                    "doc_id": row["DocID"],
+                }
                 for trade in trades
             ]
 
@@ -124,7 +136,9 @@ def _load_year(year: int, on_progress=None) -> list[dict]:
     return [trade for trades in cache["reports"].values() for trade in trades]
 
 
-def get_congressional_trades(ticker: str, end_date: str, lookback_days: int = 365, on_progress=None) -> list[CongressTrade]:
+def get_congressional_trades(
+    ticker: str, end_date: str, lookback_days: int = 365, on_progress=None
+) -> list[CongressTrade]:
     """Trades in a ticker that House members had disclosed by end_date, newest filing first.
 
     Filtering is on the filing date, the day the trade became public, so a backtest never sees a

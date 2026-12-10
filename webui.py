@@ -33,6 +33,7 @@ sys.path.append(SRC_DIR)
 
 websocket_clients = []
 
+
 def broadcast_log(message, level="info"):
     log_data = {"level": level, "message": message}
     for client in websocket_clients[:]:
@@ -41,82 +42,86 @@ def broadcast_log(message, level="info"):
         except Exception:
             websocket_clients.remove(client)
 
+
 class WebUIProgressHandler:
     def __init__(self):
         pass
-        
+
     def update_status(self, agent, ticker, status):
         if ticker:
             message = f"[{agent}] {ticker}: {status}"
         else:
             message = f"[{agent}] {status}"
-        
+
         broadcast_log(message, "info")
-        
+
     def start(self):
         broadcast_log("Starting analysis process", "info")
-        
+
     def complete(self):
         broadcast_log("Analysis process completed", "success")
+
 
 class VerboseLogger:
     def __init__(self, original_func):
         self.original_func = original_func
-    
+
     def __call__(self, *args, **kwargs):
         broadcast_log(f"Starting {self.original_func.__name__} with args: {args}", "info")
-        
+
         original_stdout = sys.stdout
         original_stderr = sys.stderr
-        
+
         stdout_buffer = io.StringIO()
         stderr_buffer = io.StringIO()
-        
+
         sys.stdout = StdoutTee(original_stdout, stdout_buffer)
         sys.stderr = StdoutTee(original_stderr, stderr_buffer)
-        
+
         try:
             result = self.original_func(*args, **kwargs)
-            
+
             stdout_content = stdout_buffer.getvalue()
             stderr_content = stderr_buffer.getvalue()
-            
+
             if stdout_content:
-                for line in stdout_content.split('\n'):
+                for line in stdout_content.split("\n"):
                     if line.strip():
                         broadcast_log(line, "info")
-            
+
             if stderr_content:
-                for line in stderr_content.split('\n'):
+                for line in stderr_content.split("\n"):
                     if line.strip():
                         broadcast_log(line, "error")
-            
+
             return result
-        
+
         except Exception as e:
             broadcast_log(f"Error in {self.original_func.__name__}: {str(e)}", "error")
             broadcast_log(traceback.format_exc(), "error")
             raise
-        
+
         finally:
             sys.stdout = original_stdout
             sys.stderr = original_stderr
+
 
 class StdoutTee:
     def __init__(self, original_stream, buffer):
         self.original_stream = original_stream
         self.buffer = buffer
-    
+
     def write(self, text):
         self.original_stream.write(text)
         self.buffer.write(text)
-        
+
         if text.strip():
             broadcast_log(text.strip(), "info")
-    
+
     def flush(self):
         self.original_stream.flush()
         self.buffer.flush()
+
 
 def copy_env_file():
     src_env = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -126,6 +131,7 @@ def copy_env_file():
         print(f"Copied .env file to {webui_env}")
     else:
         print("Warning: .env file not found in project root")
+
 
 def start_api_server(host=DEFAULT_HOST, port=API_PORT):
     try:
@@ -149,16 +155,13 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             self.stdout = sys.stdout
             self.stderr = sys.stderr
             self.output = io.StringIO()
-            
+
         def write(self, text):
             self.stdout.write(text)
             self.output.write(text)
             if text.strip():
-                console_queue.put({
-                    'level': 'error' if self == sys.stderr else 'info',
-                    'message': text.strip()
-                })
-        
+                console_queue.put({"level": "error" if self == sys.stderr else "info", "message": text.strip()})
+
         def flush(self):
             self.stdout.flush()
             self.output.flush()
@@ -167,91 +170,88 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
     sys.stderr = ConsoleCapture()
 
     from utils.progress import progress
+
     progress.handler = WebUIProgressHandler()
 
-    @app.route('/api/models', methods=['GET'])
+    @app.route("/api/models", methods=["GET"])
     def get_models():
         """Return available LLM models"""
-        return jsonify({
-            "models": LLM_ORDER
-        })
+        return jsonify({"models": LLM_ORDER})
 
-    @app.route('/api/analysts', methods=['GET'])
+    @app.route("/api/analysts", methods=["GET"])
     def get_analysts():
         """Return available analyst agents"""
-        return jsonify({
-            "analysts": ANALYST_ORDER
-        })
+        return jsonify({"analysts": ANALYST_ORDER})
 
-    @app.route('/api/analysis', methods=['POST'])
+    @app.route("/api/analysis", methods=["POST"])
     def run_analysis():
         """Run hedge fund analysis"""
         try:
             print("Received analysis request")
             data = request.get_json()
             print(f"Request data: {data}")
-            
-            ticker_list = data.get('tickers', '').split(',')
-            selected_analysts = data.get('selectedAnalysts', [])
-            model_name = data.get('modelName')
-            
+
+            ticker_list = data.get("tickers", "").split(",")
+            selected_analysts = data.get("selectedAnalysts", [])
+            model_name = data.get("modelName")
+
             print(f"Processing analysis for tickers: {ticker_list}")
             print(f"Selected analysts: {selected_analysts}")
             print(f"Using model: {model_name}")
-            
+
             try:
                 result = run_hedge_fund_for_web(
                     tickers=ticker_list,
                     selected_analysts=selected_analysts,
                     model_name=model_name,
-                    start_date=data.get('startDate') or None,
-                    end_date=data.get('endDate') or None,
-                    initial_cash=data.get('initialCash', 100000),
-                    is_crypto=data.get('isCrypto', False)
+                    start_date=data.get("startDate") or None,
+                    end_date=data.get("endDate") or None,
+                    initial_cash=data.get("initialCash", 100000),
+                    is_crypto=data.get("isCrypto", False),
                 )
-                
+
                 print("Analysis completed successfully")
                 return jsonify(result)
-                
+
             except Exception as e:
                 print(f"Error running real analysis: {str(e)}")
                 print(traceback.format_exc())
                 broadcast_log(f"Error in real analysis: {str(e)}", "error")
                 broadcast_log(traceback.format_exc(), "error")
                 return jsonify({"error": str(e)}), 500
-        
+
         except Exception as e:
             print(f"API error: {str(e)}")
             print(traceback.format_exc())
             return jsonify({"error": str(e)}), 500
 
-    @app.route('/api/backtest', methods=['POST'])
+    @app.route("/api/backtest", methods=["POST"])
     def run_backtest():
         """Run backtesting on historical data"""
         try:
             data = request.get_json()
-            tickers = data.get('tickers', '').split(',')
-            start_date = data.get('startDate')
-            end_date = data.get('endDate')
-            model_name = data.get('modelName')
-            selected_analysts = data.get('selectedAnalysts', [])
-            initial_capital = data.get('initialCapital', 100000)
-            margin_requirement = data.get('marginRequirement', 0.5)
-            is_crypto = data.get('isCrypto', False)
-            
+            tickers = data.get("tickers", "").split(",")
+            start_date = data.get("startDate")
+            end_date = data.get("endDate")
+            model_name = data.get("modelName")
+            selected_analysts = data.get("selectedAnalysts", [])
+            initial_capital = data.get("initialCapital", 100000)
+            margin_requirement = data.get("marginRequirement", 0.5)
+            is_crypto = data.get("isCrypto", False)
+
             from datetime import datetime, timedelta
-            
+
             if not end_date:
-                end_date = datetime.now().strftime('%Y-%m-%d')
-            
+                end_date = datetime.now().strftime("%Y-%m-%d")
+
             if not start_date:
-                end_date_obj = datetime.strptime(end_date, '%Y-%m-%d')
+                end_date_obj = datetime.strptime(end_date, "%Y-%m-%d")
                 start_date_obj = end_date_obj - timedelta(days=90)
-                start_date = start_date_obj.strftime('%Y-%m-%d')
-            
+                start_date = start_date_obj.strftime("%Y-%m-%d")
+
             model_info = get_model_info(model_name)
             model_provider = model_info.provider.value if model_info else "Unknown"
-            
+
             backtester = Backtester(
                 agent=run_hedge_fund,
                 tickers=tickers,
@@ -262,68 +262,61 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
                 model_provider=model_provider,
                 selected_analysts=selected_analysts,
                 initial_margin_requirement=margin_requirement,
-                is_crypto=is_crypto
+                is_crypto=is_crypto,
             )
-            
+
             performance_metrics = backtester.run_backtest()
             performance_df = backtester.analyze_performance()
-            
-            performance_data = performance_df.to_dict(orient='records')
-            
-            return jsonify({
-                "metrics": performance_metrics,
-                "performance": performance_data
-            })
-            
+
+            performance_data = performance_df.to_dict(orient="records")
+
+            return jsonify({"metrics": performance_metrics, "performance": performance_data})
+
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
-    @app.route('/api/round-table', methods=['POST'])
+    @app.route("/api/round-table", methods=["POST"])
     def run_round_table():
         """Run a round table discussion for a ticker"""
         try:
             from src.round_table.main import run_round_table
-            
+
             data = request.get_json()
-            ticker = data.get('ticker')
-            model_name = data.get('modelName')
-            selected_personas = data.get('selectedPersonas', [])
-            
+            ticker = data.get("ticker")
+            model_name = data.get("modelName")
+            selected_personas = data.get("selectedPersonas", [])
+
             model_info = get_model_info(model_name)
             model_provider = model_info.provider.value if model_info else "Unknown"
-            
-            analysis_data = {
-                "tickers": [ticker],
-                "analyst_signals": {}
-            }
-            
+
+            analysis_data = {"tickers": [ticker], "analyst_signals": {}}
+
             result = run_round_table(
-                data=analysis_data, 
-                model_name=model_name,
-                model_provider=model_provider,
-                show_reasoning=True
+                data=analysis_data, model_name=model_name, model_provider=model_provider, show_reasoning=True
             )
-            
+
             return jsonify(result)
-            
+
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
-    @app.route('/api/env', methods=['GET'])
+    @app.route("/api/env", methods=["GET"])
     def get_env_vars():
         """Return relevant environment variables (without exposing sensitive API keys)"""
-        return jsonify({
-            "openai_api_configured": bool(os.getenv("OPENAI_API_KEY")),
-            "anthropic_api_configured": bool(os.getenv("ANTHROPIC_API_KEY")),
-            "groq_api_configured": bool(os.getenv("GROQ_API_KEY")),
-            "gemini_api_configured": bool(os.getenv("GEMINI_API_KEY")),
-        })
+        return jsonify(
+            {
+                "openai_api_configured": bool(os.getenv("OPENAI_API_KEY")),
+                "anthropic_api_configured": bool(os.getenv("ANTHROPIC_API_KEY")),
+                "groq_api_configured": bool(os.getenv("GROQ_API_KEY")),
+                "gemini_api_configured": bool(os.getenv("GEMINI_API_KEY")),
+            }
+        )
 
-    @sock.route('/ws/logs')
+    @sock.route("/ws/logs")
     def logs(ws):
         websocket_clients.append(ws)
         print(f"WebSocket client connected. Total clients: {len(websocket_clients)}")
-        
+
         try:
             while True:
                 message = ws.receive()
@@ -339,11 +332,12 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
     print(f"Starting API server at http://{host}:{port}")
     app.run(host=host, port=port, debug=False, use_reloader=False)
 
+
 def check_node_installed():
     """Check if Node.js and npm are installed."""
     node_installed = False
     npm_installed = False
-    
+
     npm_paths = [
         "npm",
         os.path.join(os.path.dirname(shutil.which("node") or ""), "npm"),
@@ -351,14 +345,9 @@ def check_node_installed():
         r"C:\Program Files\nodejs\npm.cmd",
         r"C:\Program Files (x86)\nodejs\npm.cmd",
     ]
-    
+
     try:
-        node_version = subprocess.run(
-            ["node", "--version"], 
-            capture_output=True, 
-            text=True, 
-            check=False
-        )
+        node_version = subprocess.run(["node", "--version"], capture_output=True, text=True, check=False)
         if node_version.returncode == 0:
             print(f"Found Node.js {node_version.stdout.strip()}")
             node_installed = True
@@ -368,19 +357,14 @@ def check_node_installed():
     except FileNotFoundError:
         print("Node.js not found")
         return False
-    
+
     for npm_path in npm_paths:
         if not npm_path:
             continue
-            
+
         try:
             print(f"Trying npm at: {npm_path}")
-            npm_version = subprocess.run(
-                [npm_path, "--version"], 
-                capture_output=True, 
-                text=True, 
-                check=False
-            )
+            npm_version = subprocess.run([npm_path, "--version"], capture_output=True, text=True, check=False)
             if npm_version.returncode == 0:
                 print(f"Found npm {npm_version.stdout.strip()}")
                 npm_installed = True
@@ -388,27 +372,19 @@ def check_node_installed():
                 break
         except FileNotFoundError:
             continue
-    
+
     if not npm_installed:
         print("npm not found in standard locations")
-        
-        if os.name == 'nt':
+
+        if os.name == "nt":
             try:
-                where_npm = subprocess.run(
-                    ["where", "npm"], 
-                    capture_output=True, 
-                    text=True, 
-                    check=False
-                )
+                where_npm = subprocess.run(["where", "npm"], capture_output=True, text=True, check=False)
                 if where_npm.returncode == 0 and where_npm.stdout.strip():
-                    npm_path = where_npm.stdout.strip().split('\n')[0]
+                    npm_path = where_npm.stdout.strip().split("\n")[0]
                     print(f"Found npm via 'where' command at: {npm_path}")
                     try:
                         npm_version = subprocess.run(
-                            [npm_path, "--version"], 
-                            capture_output=True, 
-                            text=True, 
-                            check=False
+                            [npm_path, "--version"], capture_output=True, text=True, check=False
                         )
                         if npm_version.returncode == 0:
                             print(f"Found npm {npm_version.stdout.strip()}")
@@ -418,27 +394,21 @@ def check_node_installed():
                         pass
             except:
                 pass
-                
+
     return node_installed and npm_installed
+
 
 def install_dependencies():
     """Install npm dependencies for the web UI."""
     print("Installing npm dependencies...")
     npm_cmd = os.environ.get("NPM_PATH", "npm")
     try:
-        subprocess.run(
-            [npm_cmd, "install"], 
-            cwd=WEBUI_DIR, 
-            check=True
-        )
+        subprocess.run([npm_cmd, "install"], cwd=WEBUI_DIR, check=True)
     except subprocess.CalledProcessError as e:
         print(f"Error installing dependencies: {e}")
         print("Trying to install with --force...")
-        subprocess.run(
-            [npm_cmd, "install", "--force"], 
-            cwd=WEBUI_DIR, 
-            check=True
-        )
+        subprocess.run([npm_cmd, "install", "--force"], cwd=WEBUI_DIR, check=True)
+
 
 def dev_server(host=DEFAULT_HOST, port=DEFAULT_PORT, open_browser=True):
     """Run the Next.js development server."""
@@ -446,31 +416,30 @@ def dev_server(host=DEFAULT_HOST, port=DEFAULT_PORT, open_browser=True):
         print(f"Web UI directory not found at {WEBUI_DIR}")
         print("Creating directory structure...")
         os.makedirs(WEBUI_DIR, exist_ok=True)
-        
+
         print("Please run the setup first with --setup flag")
         return
-    
+
     if not os.path.exists(os.path.join(WEBUI_DIR, "node_modules")):
         install_dependencies()
-    
+
     with open(os.path.join(WEBUI_DIR, ".env.local"), "w") as f:
         f.write(f"NEXT_PUBLIC_API_URL=http://{host}:{API_PORT}\n")
-    
+
     copy_env_file()
-    
+
     print(f"Starting Next.js dev server on http://{host}:{port}")
-    
+
     npm_cmd = os.environ.get("NPM_PATH", "npm")
     server_process = subprocess.Popen(
-        [npm_cmd, "run", "dev", "--", "--port", str(port), "--hostname", host],
-        cwd=WEBUI_DIR
+        [npm_cmd, "run", "dev", "--", "--port", str(port), "--hostname", host], cwd=WEBUI_DIR
     )
-    
+
     time.sleep(2)
-    
+
     if open_browser:
         webbrowser.open(f"http://{host}:{port}")
-    
+
     try:
         server_process.wait()
     except KeyboardInterrupt:
@@ -478,75 +447,72 @@ def dev_server(host=DEFAULT_HOST, port=DEFAULT_PORT, open_browser=True):
         server_process.terminate()
         server_process.wait()
 
+
 def build_production():
     """Build the Next.js app for production."""
     print("Building production version...")
     npm_cmd = os.environ.get("NPM_PATH", "npm")
-    subprocess.run(
-        [npm_cmd, "run", "build"], 
-        cwd=WEBUI_DIR, 
-        check=True
-    )
+    subprocess.run([npm_cmd, "run", "build"], cwd=WEBUI_DIR, check=True)
     print("Production build created!")
+
 
 def setup_webui():
     """Set up the web UI directory structure and initial files."""
     os.makedirs(WEBUI_DIR, exist_ok=True)
-    
+
     os.makedirs(os.path.join(WEBUI_DIR, "src", "pages"), exist_ok=True)
     os.makedirs(os.path.join(WEBUI_DIR, "src", "components"), exist_ok=True)
     os.makedirs(os.path.join(WEBUI_DIR, "src", "theme"), exist_ok=True)
     os.makedirs(os.path.join(WEBUI_DIR, "src", "styles"), exist_ok=True)
     os.makedirs(os.path.join(WEBUI_DIR, "public"), exist_ok=True)
-    
+
     copy_env_file()
-    
+
     if not os.path.exists(os.path.join(WEBUI_DIR, "package.json")):
         with open(os.path.join(WEBUI_DIR, "package.json"), "w") as f:
-            json.dump({
-                "name": "hedge-fund-ai-webui",
-                "version": "0.1.0",
-                "private": True,
-                "scripts": {
-                    "dev": "next dev",
-                    "build": "next build",
-                    "start": "next start",
-                    "lint": "next lint"
+            json.dump(
+                {
+                    "name": "hedge-fund-ai-webui",
+                    "version": "0.1.0",
+                    "private": True,
+                    "scripts": {"dev": "next dev", "build": "next build", "start": "next start", "lint": "next lint"},
+                    "dependencies": {
+                        "@emotion/react": "^11.11.1",
+                        "@emotion/styled": "^11.11.0",
+                        "@mui/icons-material": "^5.14.16",
+                        "@mui/material": "^5.14.16",
+                        "axios": "^1.6.0",
+                        "chart.js": "^4.4.0",
+                        "framer-motion": "^10.16.4",
+                        "next": "14.0.1",
+                        "react": "^18.2.0",
+                        "react-chartjs-2": "^5.2.0",
+                        "react-dom": "^18.2.0",
+                        "react-syntax-highlighter": "^15.5.0",
+                        "recharts": "^2.9.2",
+                        "notistack": "^3.0.1",
+                    },
+                    "devDependencies": {
+                        "@types/node": "^20.8.10",
+                        "@types/react": "^18.2.35",
+                        "@types/react-dom": "^18.2.14",
+                        "autoprefixer": "^10.4.16",
+                        "eslint": "^8.53.0",
+                        "eslint-config-next": "14.0.1",
+                        "postcss": "^8.4.31",
+                        "tailwindcss": "^3.3.5",
+                        "typescript": "^5.2.2",
+                    },
+                    "description": "A modern web interface for the AI-driven hedge fund analysis tool.",
+                    "main": "index.js",
+                    "keywords": [],
+                    "author": "",
+                    "license": "ISC",
                 },
-                "dependencies": {
-                    "@emotion/react": "^11.11.1",
-                    "@emotion/styled": "^11.11.0",
-                    "@mui/icons-material": "^5.14.16",
-                    "@mui/material": "^5.14.16",
-                    "axios": "^1.6.0",
-                    "chart.js": "^4.4.0",
-                    "framer-motion": "^10.16.4",
-                    "next": "14.0.1",
-                    "react": "^18.2.0",
-                    "react-chartjs-2": "^5.2.0",
-                    "react-dom": "^18.2.0",
-                    "react-syntax-highlighter": "^15.5.0",
-                    "recharts": "^2.9.2",
-                    "notistack": "^3.0.1"
-                },
-                "devDependencies": {
-                    "@types/node": "^20.8.10",
-                    "@types/react": "^18.2.35",
-                    "@types/react-dom": "^18.2.14",
-                    "autoprefixer": "^10.4.16",
-                    "eslint": "^8.53.0",
-                    "eslint-config-next": "14.0.1",
-                    "postcss": "^8.4.31",
-                    "tailwindcss": "^3.3.5",
-                    "typescript": "^5.2.2"
-                },
-                "description": "A modern web interface for the AI-driven hedge fund analysis tool.",
-                "main": "index.js",
-                "keywords": [],
-                "author": "",
-                "license": "ISC"
-            }, f, indent=2)
-    
+                f,
+                indent=2,
+            )
+
     if not os.path.exists(os.path.join(WEBUI_DIR, "src", "styles", "globals.css")):
         with open(os.path.join(WEBUI_DIR, "src", "styles", "globals.css"), "w") as f:
             f.write("""
@@ -613,11 +579,14 @@ a {
   text-fill-color: transparent;
 }
         """.strip())
-    
+
     print(f"Web UI template set up in {WEBUI_DIR}")
     print("Run with --dev to start the development server")
 
-def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=None, end_date=None, initial_cash=100000, is_crypto=False):
+
+def run_hedge_fund_for_web(
+    tickers, selected_analysts, model_name, start_date=None, end_date=None, initial_cash=100000, is_crypto=False
+):
     """
     Special version of run_hedge_fund optimized for web UI integration.
     This bypasses some of the CLI-specific code and analyst selection logic.
@@ -625,31 +594,32 @@ def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=No
     from src.main import create_workflow
     from src.graph.state import AgentState, show_agent_reasoning
     from src.llm.models import get_model_info
+
     init(autoreset=True)
-    
+
     try:
         from src.utils.progress import progress
     except ImportError:
         from utils.progress import progress
-    
+
     try:
         progress.start()
     except:
         pass
-        
+
     broadcast_log("Starting analysis process", "info")
-    
+
     model_info = get_model_info(model_name)
     model_provider = model_info.provider.value if model_info else "Unknown"
     broadcast_log(f"Using model: {model_name} ({model_provider})", "info")
-    
+
     portfolio = {
         "cash": initial_cash,
         "positions": {},
-        "cost_basis": {}, 
-        "realized_gains": {ticker: {"long": 0.0, "short": 0.0} for ticker in tickers}
+        "cost_basis": {},
+        "realized_gains": {ticker: {"long": 0.0, "short": 0.0} for ticker in tickers},
     }
-    
+
     initial_state = {
         "messages": [],
         "data": {
@@ -658,18 +628,14 @@ def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=No
             "start_date": start_date if start_date else (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d"),
             "end_date": end_date if end_date else datetime.now().strftime("%Y-%m-%d"),
             "analyst_signals": {},
-            "is_crypto": is_crypto
+            "is_crypto": is_crypto,
         },
-        "metadata": {
-            "show_reasoning": True,
-            "model_name": model_name,
-            "model_provider": model_provider
-        }
+        "metadata": {"show_reasoning": True, "model_name": model_name, "model_provider": model_provider},
     }
-    
+
     broadcast_log(f"Analyzing tickers: {tickers}", "info")
     broadcast_log(f"Using analysts: {selected_analysts}", "info")
-    
+
     from src.utils.analysts import ANALYST_CONFIG
     from src.agents.risk_manager import risk_management_agent
     from src.agents.portfolio_manager import portfolio_management_agent
@@ -701,7 +667,9 @@ def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=No
             else:
                 output = state["data"]["analyst_signals"].get(analyst_name)
             if output:
-                print(f"\n{Fore.CYAN}{Style.BRIGHT}{'=' * 10}     {formatted_name} Agent     {'=' * 10}{Style.RESET_ALL}")
+                print(
+                    f"\n{Fore.CYAN}{Style.BRIGHT}{'=' * 10}     {formatted_name} Agent     {'=' * 10}{Style.RESET_ALL}"
+                )
                 print(json.dumps(output, indent=2))
                 print(f"{Fore.CYAN}{Style.BRIGHT}{'=' * 48}{Style.RESET_ALL}\n")
 
@@ -716,26 +684,25 @@ def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=No
     result = {
         "ticker_analyses": state["data"].get("ticker_analyses", {}),
         "portfolio": state["data"].get("portfolio", portfolio),
-        "portfolio_decision": state["data"].get("portfolio_decision", {})
+        "portfolio_decision": state["data"].get("portfolio_decision", {}),
     }
-    
+
     if not result["ticker_analyses"] and state["data"].get("analyst_signals"):
         result["ticker_analyses"] = {}
         for ticker in tickers:
-            result["ticker_analyses"][ticker] = {
-                "signals": {},
-                "reasoning": {}
-            }
+            result["ticker_analyses"][ticker] = {"signals": {}, "reasoning": {}}
             for agent_name, signals in state["data"]["analyst_signals"].items():
                 if ticker in signals:
                     signal_data = signals[ticker]
                     if "signal" in signal_data:
                         result["ticker_analyses"][ticker]["signals"][agent_name] = signal_data["signal"]
                     if "confidence" in signal_data:
-                        result["ticker_analyses"][ticker]["signals"][f"{agent_name}_confidence"] = signal_data["confidence"]
+                        result["ticker_analyses"][ticker]["signals"][f"{agent_name}_confidence"] = signal_data[
+                            "confidence"
+                        ]
                     if "reasoning" in signal_data:
                         result["ticker_analyses"][ticker]["reasoning"][agent_name] = signal_data["reasoning"]
-    
+
     if result["ticker_analyses"] and len(selected_analysts) == 1:
         for ticker, analysis in result["ticker_analyses"].items():
             analyst_name = selected_analysts[0]
@@ -744,13 +711,14 @@ def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=No
                 analysis["signals"]["overall"] = analyst_signal
                 if f"{analyst_name}_confidence" in analysis["signals"]:
                     analysis["signals"]["confidence"] = analysis["signals"][f"{analyst_name}_confidence"]
-    
+
     broadcast_log("Analysis completed successfully", "success")
     return result
 
+
 def main():
     import argparse
-    
+
     parser = argparse.ArgumentParser(description="Hedge Fund AI Web UI")
     parser.add_argument("--dev", action="store_true", help="Start the development server")
     parser.add_argument("--build", action="store_true", help="Build for production")
@@ -759,36 +727,33 @@ def main():
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Port for the web server")
     parser.add_argument("--host", default=DEFAULT_HOST, help="Host for the web server")
     parser.add_argument("--api-port", type=int, default=API_PORT, help="Port for the API server")
-    
+
     args = parser.parse_args()
-    
+
     if args.dev or args.build or args.setup:
         if not check_node_installed():
             print("Node.js and npm are required to run the web UI.")
             print("Please install Node.js from https://nodejs.org/")
             return 1
-    
+
     if args.setup:
         setup_webui()
         return 0
-    
+
     api_thread = None
     if args.api or args.dev:
-        api_thread = threading.Thread(
-            target=start_api_server,
-            kwargs={"host": args.host, "port": args.api_port}
-        )
+        api_thread = threading.Thread(target=start_api_server, kwargs={"host": args.host, "port": args.api_port})
         api_thread.daemon = True
         api_thread.start()
-    
+
     if args.dev:
         dev_server(host=args.host, port=args.port)
         return 0
-    
+
     if args.build:
         build_production()
         return 0
-    
+
     if args.api and api_thread:
         print("API server running. Press Ctrl+C to stop.")
         try:
@@ -797,11 +762,12 @@ def main():
         except KeyboardInterrupt:
             print("\nShutting down API server...")
         return 0
-    
+
     if not (args.setup or args.dev or args.build or args.api):
         parser.print_help()
-    
+
     return 0
 
+
 if __name__ == "__main__":
-    sys.exit(main()) 
+    sys.exit(main())
