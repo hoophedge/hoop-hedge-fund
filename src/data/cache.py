@@ -8,15 +8,18 @@ class Cache:
         self._insider_trades_cache: dict[str, list[dict[str, any]]] = {}
         self._company_news_cache: dict[str, list[dict[str, any]]] = {}
 
-    def _merge_data(self, existing: list[dict] | None, new_data: list[dict], key_field: str) -> list[dict]:
-        """Merge existing and new data, avoiding duplicates based on a key field."""
+    def _merge_data(self, existing: list[dict] | None, new_data: list[dict], key_field: str | None) -> list[dict]:
+        """Merge existing and new data, avoiding duplicates based on a key field, or on the whole record without one."""
         if not existing:
             return new_data
 
-        existing_keys = {item[key_field] for item in existing}
+        def key(item: dict):
+            return item[key_field] if key_field else tuple(sorted(item.items()))
+
+        existing_keys = {key(item) for item in existing}
 
         merged = existing.copy()
-        merged.extend([item for item in new_data if item[key_field] not in existing_keys])
+        merged.extend([item for item in new_data if key(item) not in existing_keys])
         return merged
 
     def get_prices(self, ticker: str) -> list[dict[str, any]] | None:
@@ -53,8 +56,9 @@ class Cache:
 
     def set_insider_trades(self, ticker: str, data: list[dict[str, any]]):
         """Append new insider trades to cache."""
+        # Several trades can share a day, so only identical records count as repeats.
         self._insider_trades_cache[ticker] = self._merge_data(
-            self._insider_trades_cache.get(ticker), data, key_field="filing_date"
+            self._insider_trades_cache.get(ticker), data, key_field=None
         )
 
     def get_company_news(self, ticker: str) -> list[dict[str, any]] | None:
@@ -63,9 +67,7 @@ class Cache:
 
     def set_company_news(self, ticker: str, data: list[dict[str, any]]):
         """Append new company news to cache."""
-        self._company_news_cache[ticker] = self._merge_data(
-            self._company_news_cache.get(ticker), data, key_field="date"
-        )
+        self._company_news_cache[ticker] = self._merge_data(self._company_news_cache.get(ticker), data, key_field=None)
 
 
 _cache = Cache()

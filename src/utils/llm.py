@@ -1,6 +1,5 @@
 """Helper functions for LLM"""
 
-import json
 from typing import TypeVar, Type, Optional, Any
 from pydantic import BaseModel
 from utils.progress import progress
@@ -18,7 +17,7 @@ def call_llm(
     default_factory=None,
 ) -> T:
     """
-    Makes an LLM call with retry logic, handling both Deepseek and non-Deepseek models.
+    Makes an LLM call with retry logic.
 
     Args:
         prompt: The prompt to send to the LLM
@@ -32,28 +31,19 @@ def call_llm(
     Returns:
         An instance of the specified Pydantic model
     """
-    from llm.models import get_model, get_model_info
+    from llm.models import get_model
 
-    model_info = get_model_info(model_name)
     llm = get_model(model_name, model_provider)
 
-    if not (model_info and model_info.is_deepseek()):
-        # langchain-anthropic has no "json_mode"; its default (tool calling) is used instead.
-        if str(getattr(model_provider, "value", model_provider)) == "Anthropic":
-            llm = llm.with_structured_output(pydantic_model)
-        else:
-            llm = llm.with_structured_output(pydantic_model, method="json_mode")
+    # langchain-anthropic has no "json_mode"; its default (tool calling) is used instead.
+    if str(getattr(model_provider, "value", model_provider)) == "Anthropic":
+        llm = llm.with_structured_output(pydantic_model)
+    else:
+        llm = llm.with_structured_output(pydantic_model, method="json_mode")
 
     for attempt in range(max_retries):
         try:
-            result = llm.invoke(prompt)
-
-            if model_info and model_info.is_deepseek():
-                parsed_result = extract_json_from_deepseek_response(result.content)
-                if parsed_result:
-                    return pydantic_model(**parsed_result)
-            else:
-                return result
+            return llm.invoke(prompt)
 
         except Exception as e:
             if agent_name:
@@ -82,23 +72,10 @@ def create_default_response(model_class: Type[T]) -> T:
             default_values[field_name] = {}
         else:
             if hasattr(field.annotation, "__args__"):
-                default_values[field_name] = field.annotation.__args__[0]
+                # A failed call must never default to a trade: prefer the do-nothing value.
+                allowed = field.annotation.__args__
+                default_values[field_name] = next((v for v in ("hold", "neutral") if v in allowed), allowed[0])
             else:
                 default_values[field_name] = None
 
     return model_class(**default_values)
-
-
-def extract_json_from_deepseek_response(content: str) -> Optional[dict]:
-    """Extracts JSON from Deepseek's markdown-formatted response."""
-    try:
-        json_start = content.find("```json")
-        if json_start != -1:
-            json_text = content[json_start + 7 :]
-            json_end = json_text.find("```")
-            if json_end != -1:
-                json_text = json_text[:json_end].strip()
-                return json.loads(json_text)
-    except Exception as e:
-        print(f"Error extracting JSON from Deepseek response: {e}")
-    return None

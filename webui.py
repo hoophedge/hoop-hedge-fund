@@ -14,17 +14,13 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
 from flask_sock import Sock
-import queue
-import io
-import contextlib
-import builtins
 from colorama import Fore, Style, init
 
 load_dotenv()
 
 WEBUI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webui")
 DEFAULT_PORT = 3000
-DEFAULT_HOST = "localhost"
+DEFAULT_HOST = "127.0.0.1"
 API_PORT = 5000
 
 SRC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
@@ -62,67 +58,6 @@ class WebUIProgressHandler:
         broadcast_log("Analysis process completed", "success")
 
 
-class VerboseLogger:
-    def __init__(self, original_func):
-        self.original_func = original_func
-
-    def __call__(self, *args, **kwargs):
-        broadcast_log(f"Starting {self.original_func.__name__} with args: {args}", "info")
-
-        original_stdout = sys.stdout
-        original_stderr = sys.stderr
-
-        stdout_buffer = io.StringIO()
-        stderr_buffer = io.StringIO()
-
-        sys.stdout = StdoutTee(original_stdout, stdout_buffer)
-        sys.stderr = StdoutTee(original_stderr, stderr_buffer)
-
-        try:
-            result = self.original_func(*args, **kwargs)
-
-            stdout_content = stdout_buffer.getvalue()
-            stderr_content = stderr_buffer.getvalue()
-
-            if stdout_content:
-                for line in stdout_content.split("\n"):
-                    if line.strip():
-                        broadcast_log(line, "info")
-
-            if stderr_content:
-                for line in stderr_content.split("\n"):
-                    if line.strip():
-                        broadcast_log(line, "error")
-
-            return result
-
-        except Exception as e:
-            broadcast_log(f"Error in {self.original_func.__name__}: {str(e)}", "error")
-            broadcast_log(traceback.format_exc(), "error")
-            raise
-
-        finally:
-            sys.stdout = original_stdout
-            sys.stderr = original_stderr
-
-
-class StdoutTee:
-    def __init__(self, original_stream, buffer):
-        self.original_stream = original_stream
-        self.buffer = buffer
-
-    def write(self, text):
-        self.original_stream.write(text)
-        self.buffer.write(text)
-
-        if text.strip():
-            broadcast_log(text.strip(), "info")
-
-    def flush(self):
-        self.original_stream.flush()
-        self.buffer.flush()
-
-
 def copy_env_file():
     src_env = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
     webui_env = os.path.join(WEBUI_DIR, ".env")
@@ -133,41 +68,15 @@ def copy_env_file():
         print("Warning: .env file not found in project root")
 
 
-def start_api_server(host=DEFAULT_HOST, port=API_PORT):
-    try:
-        from src.main import run_hedge_fund
-        from src.backtester import Backtester
-        from src.llm.models import LLM_ORDER, get_model_info
-        from src.utils.analysts import ANALYST_ORDER
-    except ImportError as e:
-        print(f"Error importing modules from src: {e}")
-        traceback.print_exc()
-        return
+def create_app():
+    from main import run_hedge_fund
+    from backtester import Backtester
+    from llm.models import LLM_ORDER, get_model_info
+    from utils.analysts import ANALYST_ORDER
 
     app = Flask(__name__)
     CORS(app, resources={r"/*": {"origins": ["http://localhost:3000", "http://127.0.0.1:3000"]}})
     sock = Sock(app)
-
-    console_queue = queue.Queue()
-
-    class ConsoleCapture:
-        def __init__(self):
-            self.stdout = sys.stdout
-            self.stderr = sys.stderr
-            self.output = io.StringIO()
-
-        def write(self, text):
-            self.stdout.write(text)
-            self.output.write(text)
-            if text.strip():
-                console_queue.put({"level": "error" if self == sys.stderr else "info", "message": text.strip()})
-
-        def flush(self):
-            self.stdout.flush()
-            self.output.flush()
-
-    sys.stdout = ConsoleCapture()
-    sys.stderr = ConsoleCapture()
 
     from utils.progress import progress
 
@@ -239,8 +148,6 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             margin_requirement = data.get("marginRequirement", 0.5)
             is_crypto = data.get("isCrypto", False)
 
-            from datetime import datetime, timedelta
-
             if not end_date:
                 end_date = datetime.now().strftime("%Y-%m-%d")
 
@@ -266,11 +173,11 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             )
 
             performance_metrics = backtester.run_backtest()
-            performance_df = backtester.analyze_performance()
+            performance_df = backtester.analyze_performance(show_plot=False)
 
-            performance_data = performance_df.to_dict(orient="records")
-
-            return jsonify({"metrics": performance_metrics, "performance": performance_data})
+            payload = {"metrics": performance_metrics, "performance": performance_df.reset_index().to_dict("records")}
+            # JSON has no Infinity or NaN: the round trip turns them into null (and dates into text).
+            return jsonify(json.loads(json.dumps(payload, default=str), parse_constant=lambda _: None))
 
         except Exception as e:
             return jsonify({"error": str(e)}), 500
@@ -279,7 +186,7 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
     def run_round_table():
         """Run a round table discussion for a ticker"""
         try:
-            from src.round_table.main import run_round_table
+            from round_table.main import run_round_table
 
             data = request.get_json()
             ticker = data.get("ticker")
@@ -289,7 +196,22 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             model_info = get_model_info(model_name)
             model_provider = model_info.provider.value if model_info else "Unknown"
 
-            analysis_data = {"tickers": [ticker], "analyst_signals": {}}
+            # The discussion is built from analyst signals, so the chosen analysts run first.
+            analysis = run_hedge_fund(
+                tickers=[ticker],
+                start_date=(datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d"),
+                end_date=datetime.now().strftime("%Y-%m-%d"),
+                portfolio={
+                    "cash": 100000.0,
+                    "margin_requirement": 0.5,
+                    "positions": {ticker: {"long": 0, "short": 0, "long_cost_basis": 0.0, "short_cost_basis": 0.0}},
+                    "realized_gains": {ticker: {"long": 0.0, "short": 0.0}},
+                },
+                selected_analysts=selected_personas,
+                model_name=model_name,
+                model_provider=model_provider,
+            )
+            analysis_data = {"tickers": [ticker], "analyst_signals": analysis["analyst_signals"]}
 
             result = run_round_table(
                 data=analysis_data, model_name=model_name, model_provider=model_provider, show_reasoning=True
@@ -328,6 +250,17 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             if ws in websocket_clients:
                 websocket_clients.remove(ws)
             print(f"WebSocket client disconnected. Remaining clients: {len(websocket_clients)}")
+
+    return app
+
+
+def start_api_server(host=DEFAULT_HOST, port=API_PORT):
+    try:
+        app = create_app()
+    except ImportError as e:
+        print(f"Error importing modules from src: {e}")
+        traceback.print_exc()
+        return
 
     print(f"Starting API server at http://{host}:{port}")
     app.run(host=host, port=port, debug=False, use_reloader=False)
@@ -382,18 +315,13 @@ def check_node_installed():
                 if where_npm.returncode == 0 and where_npm.stdout.strip():
                     npm_path = where_npm.stdout.strip().split("\n")[0]
                     print(f"Found npm via 'where' command at: {npm_path}")
-                    try:
-                        npm_version = subprocess.run(
-                            [npm_path, "--version"], capture_output=True, text=True, check=False
-                        )
-                        if npm_version.returncode == 0:
-                            print(f"Found npm {npm_version.stdout.strip()}")
-                            npm_installed = True
-                            os.environ["NPM_PATH"] = npm_path
-                    except:
-                        pass
-            except:
-                pass
+                    npm_version = subprocess.run([npm_path, "--version"], capture_output=True, text=True, check=False)
+                    if npm_version.returncode == 0:
+                        print(f"Found npm {npm_version.stdout.strip()}")
+                        npm_installed = True
+                        os.environ["NPM_PATH"] = npm_path
+            except OSError as e:
+                print(f"Could not run npm found via 'where': {e}")
 
     return node_installed and npm_installed
 
@@ -591,21 +519,16 @@ def run_hedge_fund_for_web(
     Special version of run_hedge_fund optimized for web UI integration.
     This bypasses some of the CLI-specific code and analyst selection logic.
     """
-    from src.main import create_workflow
-    from src.graph.state import AgentState, show_agent_reasoning
-    from src.llm.models import get_model_info
+    from graph.state import AgentState
+    from llm.models import get_model_info
+    from utils.progress import progress
 
     init(autoreset=True)
 
     try:
-        from src.utils.progress import progress
-    except ImportError:
-        from utils.progress import progress
-
-    try:
         progress.start()
-    except:
-        pass
+    except Exception as e:
+        broadcast_log(f"Progress display could not start: {e}", "warning")
 
     broadcast_log("Starting analysis process", "info")
 
@@ -636,9 +559,9 @@ def run_hedge_fund_for_web(
     broadcast_log(f"Analyzing tickers: {tickers}", "info")
     broadcast_log(f"Using analysts: {selected_analysts}", "info")
 
-    from src.utils.analysts import ANALYST_CONFIG
-    from src.agents.risk_manager import risk_management_agent
-    from src.agents.portfolio_manager import portfolio_management_agent
+    from utils.analysts import ANALYST_CONFIG
+    from agents.risk_manager import risk_management_agent
+    from agents.portfolio_manager import portfolio_management_agent
 
     agent_map = {config["agent_func"].__name__: config["agent_func"] for config in ANALYST_CONFIG.values()}
     agent_map["risk_management_agent"] = risk_management_agent

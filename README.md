@@ -8,7 +8,7 @@ Runs from the command line or a local web page. For research and learning, not f
 
 [![checks](https://github.com/hoophedge/hoop-hedge-fund/actions/workflows/ci.yml/badge.svg)](https://github.com/hoophedge/hoop-hedge-fund/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12_to_3.15-1a7f37)
-![Web UI](https://img.shields.io/badge/web_UI-Next.js_14-1a7f37)
+![Web UI](https://img.shields.io/badge/web_UI-Next.js_16-1a7f37)
 ![Prices](https://img.shields.io/badge/prices-Yahoo_Finance-1a7f37)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1a7f37)](LICENSE)
 
@@ -115,6 +115,9 @@ npm run dev
 ```
 
 Open http://localhost:3000. On Windows, `start-servers.bat` starts both.
+
+The API has no sign-in and its endpoints spend model credits, so it listens on
+127.0.0.1 only; do not expose it beyond your own machine.
 
 ## API keys
 

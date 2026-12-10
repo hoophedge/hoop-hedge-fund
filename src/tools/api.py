@@ -29,6 +29,9 @@ CACHE_EDGE_SLACK_DAYS = 5
 OUTFLOW_LINE_ITEMS = ("capital_expenditure", "dividends_and_other_cash_distributions")
 SNAPSHOT_MAX_AGE_DAYS = 7
 OPTION_EXPIRIES_READ = 4
+REQUEST_TIMEOUT_SECONDS = 30
+PRICE_LOOKBACK_DAYS = 10
+SHARE_COUNT_ROW = "Ordinary Shares Number"
 POSITIVE_HEADLINE_WORDS = frozenset(
     "beat beats surge surges soar soars jump jumps rally rallies gain gains rise rises record upgrade upgraded "
     "upgrades outperform bullish growth profit profits strong boost boosts wins win approval approved raises raised".split()
@@ -57,6 +60,35 @@ def _growth(current: float | None, previous: float | None) -> float | None:
 
 def _is_current(end_date: str) -> bool:
     return (datetime.now() - datetime.strptime(end_date, "%Y-%m-%d")).days <= SNAPSHOT_MAX_AGE_DAYS
+
+
+def _close_at(ticker: str, end_date: str) -> float | None:
+    """The last close on or before end_date, or None."""
+    start = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=PRICE_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    # shortcut: these closes are dividend-adjusted, so a payer's past market cap reads a little low; read raw closes if that matters.
+    prices = [price for price in get_prices(ticker, start, end_date) if price.time[:10] <= end_date]
+    return max(prices, key=lambda price: price.time).close if prices else None
+
+
+def _market_cap_at(yf_ticker, ticker: str, end_date: str) -> float | None:
+    """Market cap as of a past date: the share count last reported by then times the close, or None."""
+    # Yahoo restates statement share counts for later splits, the same way it restates prices.
+    counts = [
+        (date, shares)
+        for sheet in (yf_ticker.quarterly_balance_sheet, yf_ticker.balance_sheet)
+        if sheet is not None and not sheet.empty
+        for date in sheet.columns
+        if date.strftime("%Y-%m-%d") <= end_date and (shares := get_value_from_df(sheet, SHARE_COUNT_ROW, date))
+    ]
+    close = _close_at(ticker, end_date) if counts else None
+    return max(counts)[1] * close if close else None
+
+
+def _trailing_year(df, field_name: str, dates: list, period: str) -> float | None:
+    """A row's total over the year ending at dates[0]: one yearly statement, or four quarterly ones summed."""
+    needed = 4 if period == "quarterly" else 1
+    values = [get_value_from_df(df, field_name, date) for date in dates[:needed]]
+    return sum(values) if len(values) == needed and None not in values else None
 
 
 def get_short_interest(ticker: str, end_date: str) -> dict | None:
@@ -204,11 +236,15 @@ def get_prices(ticker: str, start_date: str, end_date: str, is_crypto: bool = Fa
     except Exception as e:
         print(f"Yahoo Finance error for {ticker}: {str(e)}")
 
+    # A requests error carries the full URL, key included, so the keyed calls below print only its type.
     try:
         api_keys = get_api_keys()
         if api_key := api_keys.get("stockdata"):
-            url = f"https://api.stockdata.org/v1/data/eod?symbols={ticker}&date_from={start_date}&date_to={end_date}&api_key={api_key}"
-            response = requests.get(url)
+            response = requests.get(
+                "https://api.stockdata.org/v1/data/eod",
+                params={"symbols": ticker, "date_from": start_date, "date_to": end_date, "api_key": api_key},
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
 
             if response.status_code == 200:
                 data = response.json()
@@ -228,13 +264,21 @@ def get_prices(ticker: str, start_date: str, end_date: str, is_crypto: bool = Fa
                     _cache.set_prices(cache_key, [p.model_dump() for p in prices])
                     return prices
     except Exception as e:
-        print(f"StockData.org error for {ticker}: {str(e)}")
+        print(f"StockData.org error for {ticker}: {type(e).__name__}")
 
     try:
         api_keys = get_api_keys()
         if api_key := api_keys.get("alpha_vantage"):
-            url = f"https://www.alphavantage.co/query?function=TIME_SERIES_DAILY_ADJUSTED&symbol={ticker}&outputsize=full&apikey={api_key}"
-            response = requests.get(url)
+            response = requests.get(
+                "https://www.alphavantage.co/query",
+                params={
+                    "function": "TIME_SERIES_DAILY_ADJUSTED",
+                    "symbol": ticker,
+                    "outputsize": "full",
+                    "apikey": api_key,
+                },
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
 
             if response.status_code == 200:
                 data = response.json()
@@ -259,7 +303,7 @@ def get_prices(ticker: str, start_date: str, end_date: str, is_crypto: bool = Fa
                     _cache.set_prices(cache_key, [p.model_dump() for p in prices])
                     return prices
     except Exception as e:
-        print(f"Alpha Vantage error for {ticker}: {str(e)}")
+        print(f"Alpha Vantage error for {ticker}: {type(e).__name__}")
 
     return []
 
@@ -291,7 +335,9 @@ def get_financial_metrics(
     if is_crypto:
         return get_crypto_metrics(ticker, end_date, period, limit)
 
-    if cached_data := _cache.get_financial_metrics(ticker):
+    # Valuation is priced as of end_date, so each date (and statement period) gets its own cache entry.
+    cache_key = f"{ticker}_{period}_{end_date}"
+    if cached_data := _cache.get_financial_metrics(cache_key):
         filtered_data = [FinancialMetrics(**metric) for metric in cached_data if metric["report_period"] <= end_date]
         filtered_data.sort(key=lambda x: x.report_period, reverse=True)
         if filtered_data:
@@ -321,6 +367,8 @@ def get_financial_metrics(
 
         financial_metrics = []
         sorted_dates = [d for d in sorted_dates if d.strftime("%Y-%m-%d") <= end_date]
+        is_current = _is_current(end_date)
+        past_market_cap = None if is_current else _market_cap_at(yf_ticker, ticker, end_date)
         for i, date in enumerate(sorted_dates):
             if i >= limit:
                 break
@@ -328,19 +376,31 @@ def get_financial_metrics(
             report_date = date.strftime("%Y-%m-%d")
 
             try:
-                market_cap = info.get("marketCap")
-                enterprise_value = info.get("enterpriseValue")
-
-                pe_ratio = info.get("trailingPE")
-                pb_ratio = info.get("priceToBook")
-                ps_ratio = info.get("priceToSalesTrailing12Months")
-
                 net_income = get_value_from_df(financial_data, "Net Income", date)
                 total_revenue = get_value_from_df(financial_data, "Total Revenue", date)
 
                 total_assets = get_value_from_df(balance_sheet, "Total Assets", date)
                 total_liabilities = get_value_from_df(balance_sheet, "Total Liabilities Net Minority Interest", date)
                 total_equity = total_assets - total_liabilities if total_assets and total_liabilities else None
+
+                if is_current:
+                    market_cap = info.get("marketCap")
+                    enterprise_value = info.get("enterpriseValue")
+                    pe_ratio = info.get("trailingPE")
+                    pb_ratio = info.get("priceToBook")
+                    ps_ratio = info.get("priceToSalesTrailing12Months")
+                    shares_outstanding = info.get("sharesOutstanding")
+                else:
+                    # Yahoo's snapshot is today's. A past date prices its latest period as of end_date and leaves the rest empty.
+                    market_cap = past_market_cap if i == 0 else None
+                    enterprise_value = None
+                    earnings = _trailing_year(financial_data, "Net Income", sorted_dates[i:], period)
+                    sales = _trailing_year(financial_data, "Total Revenue", sorted_dates[i:], period)
+                    pe_ratio = market_cap / earnings if market_cap and earnings and earnings > 0 else None
+                    book_equity = total_equity or get_value_from_df(balance_sheet, "Stockholders Equity", date)
+                    pb_ratio = market_cap / book_equity if market_cap and book_equity and book_equity > 0 else None
+                    ps_ratio = market_cap / sales if market_cap and sales else None
+                    shares_outstanding = get_value_from_df(balance_sheet, SHARE_COUNT_ROW, date)
 
                 operating_cash_flow = get_value_from_df(cash_flow, "Operating Cash Flow", date)
                 capital_expenditure = get_value_from_df(cash_flow, "Capital Expenditure", date)
@@ -364,6 +424,21 @@ def get_financial_metrics(
                 current_ratio = current_assets / current_liabilities if current_assets and current_liabilities else None
 
                 debt_to_equity = total_liabilities / total_equity if total_liabilities and total_equity else None
+
+                tax_provision = get_value_from_df(financial_data, "Tax Provision", date)
+                pretax_income = get_value_from_df(financial_data, "Pretax Income", date)
+                invested_capital = (get_value_from_df(balance_sheet, "Total Debt", date) or 0) + (
+                    get_value_from_df(balance_sheet, "Stockholders Equity", date) or 0
+                )
+                return_on_invested_capital = (
+                    operating_income * (1 - tax_provision / pretax_income) / invested_capital
+                    if operating_income is not None
+                    and tax_provision is not None
+                    and pretax_income
+                    and pretax_income > 0
+                    and invested_capital > 0
+                    else None
+                )
 
                 prev_date = sorted_dates[i + 1] if i + 1 < len(sorted_dates) else None
                 if prev_date:
@@ -394,13 +469,12 @@ def get_financial_metrics(
                     revenue_growth = earnings_growth = book_value_growth = None
                     free_cash_flow_growth = operating_income_growth = ebitda_growth = None
 
-                shares_outstanding = info.get("sharesOutstanding")
                 if shares_outstanding:
                     earnings_per_share = net_income / shares_outstanding if net_income else None
                     book_value_per_share = total_equity / shares_outstanding if total_equity else None
                     free_cash_flow_per_share = free_cash_flow / shares_outstanding if free_cash_flow else None
                 else:
-                    earnings_per_share = info.get("trailingEps")
+                    earnings_per_share = info.get("trailingEps") if is_current else None
                     book_value_per_share = None
                     free_cash_flow_per_share = None
 
@@ -414,18 +488,18 @@ def get_financial_metrics(
                     price_to_earnings_ratio=pe_ratio,
                     price_to_book_ratio=pb_ratio,
                     price_to_sales_ratio=ps_ratio,
-                    enterprise_value_to_ebitda_ratio=info.get("enterpriseToEbitda"),
+                    enterprise_value_to_ebitda_ratio=info.get("enterpriseToEbitda") if is_current else None,
                     enterprise_value_to_revenue_ratio=(
                         enterprise_value / total_revenue if enterprise_value and total_revenue else None
                     ),
                     free_cash_flow_yield=free_cash_flow / market_cap if free_cash_flow and market_cap else None,
-                    peg_ratio=info.get("trailingPegRatio"),
+                    peg_ratio=info.get("trailingPegRatio") if is_current else None,
                     gross_margin=gross_margin,
                     operating_margin=operating_margin,
                     net_margin=net_margin,
                     return_on_equity=return_on_equity,
                     return_on_assets=return_on_assets,
-                    return_on_invested_capital=info.get("returnOnAssets"),
+                    return_on_invested_capital=return_on_invested_capital,
                     asset_turnover=total_revenue / total_assets if total_revenue and total_assets else None,
                     inventory_turnover=None,
                     receivables_turnover=None,
@@ -451,7 +525,7 @@ def get_financial_metrics(
                     free_cash_flow_growth=free_cash_flow_growth,
                     operating_income_growth=operating_income_growth,
                     ebitda_growth=ebitda_growth,
-                    payout_ratio=info.get("payoutRatio"),
+                    payout_ratio=info.get("payoutRatio") if is_current else None,
                     earnings_per_share=earnings_per_share,
                     book_value_per_share=book_value_per_share,
                     free_cash_flow_per_share=free_cash_flow_per_share,
@@ -464,7 +538,7 @@ def get_financial_metrics(
                 continue
 
         if financial_metrics:
-            _cache.set_financial_metrics(ticker, [m.model_dump() for m in financial_metrics])
+            _cache.set_financial_metrics(cache_key, [m.model_dump() for m in financial_metrics])
 
         return financial_metrics
 
@@ -482,6 +556,14 @@ def get_crypto_metrics(ticker: str, end_date: str, period: str = "ttm", limit: i
         if filtered_data:
             return filtered_data[:limit]
 
+    empty_metrics = FinancialMetrics(
+        **dict.fromkeys(FinancialMetrics.model_fields)
+        | {"ticker": ticker, "report_period": datetime.now().strftime("%Y-%m-%d"), "period": "ttm", "currency": "USD"}
+    )
+    # CoinGecko serves today's snapshot only, so a past end_date gets no figures instead of today's.
+    if not _is_current(end_date):
+        return [empty_metrics]
+
     coin_id = ticker.lower().replace("-usd", "").replace("/usd", "")
 
     try:
@@ -498,7 +580,7 @@ def get_crypto_metrics(ticker: str, end_date: str, period: str = "ttm", limit: i
         if api_key := api_keys.get("coingecko"):
             params["x_cg_pro_api_key"] = api_key
 
-        response = requests.get(url, params=params)
+        response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
 
         if response.status_code == 200:
             data = response.json()
@@ -539,8 +621,8 @@ def get_crypto_metrics(ticker: str, end_date: str, period: str = "ttm", limit: i
                 debt_to_equity=None,
                 debt_to_assets=None,
                 interest_coverage=None,
-                revenue_growth=market_data.get("price_change_percentage_30d"),
-                earnings_growth=market_data.get("price_change_percentage_1y"),
+                revenue_growth=None,
+                earnings_growth=None,
                 book_value_growth=None,
                 earnings_per_share_growth=None,
                 free_cash_flow_growth=None,
@@ -556,17 +638,7 @@ def get_crypto_metrics(ticker: str, end_date: str, period: str = "ttm", limit: i
 
             return [metrics]
     except Exception as e:
-        print(f"CoinGecko metrics error for {ticker}: {str(e)}")
-
-    empty_metrics = FinancialMetrics(
-        ticker=ticker,
-        report_period=datetime.now().strftime("%Y-%m-%d"),
-        period="ttm",
-        currency="USD",
-        market_cap=None,
-        enterprise_value=None,
-        price_to_earnings_ratio=None,
-    )
+        print(f"CoinGecko metrics error for {ticker}: {type(e).__name__}")
 
     return [empty_metrics]
 
@@ -678,7 +750,10 @@ def search_line_items(
                             line_item_data[item] = (goodwill or 0) + (intangibles or 0)
 
                     elif item == "outstanding_shares":
-                        line_item_data[item] = info.get("sharesOutstanding")
+                        # The count reported for that period, so buybacks show and a backtest sees no future count.
+                        line_item_data[item] = get_value_from_df(balance_sheet, SHARE_COUNT_ROW, date) or (
+                            info.get("sharesOutstanding") if _is_current(end_date) else None
+                        )
 
                     elif item == "return_on_invested_capital":
                         net_income = get_value_from_df(income_stmt, "Net Income", date)
@@ -724,7 +799,7 @@ def search_crypto_line_items(
         if api_key := api_keys.get("coingecko"):
             params["x_cg_pro_api_key"] = api_key
 
-        response = requests.get(url, params=params)
+        response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
 
         if response.status_code == 200:
             data = response.json()
@@ -785,7 +860,7 @@ def search_crypto_line_items(
 
             return [result]
     except Exception as e:
-        print(f"Error getting crypto line items for {ticker}: {str(e)}")
+        print(f"Error getting crypto line items for {ticker}: {type(e).__name__}")
 
     result = LineItem(ticker=ticker, report_period=datetime.now().strftime("%Y-%m-%d"), period=period, currency="USD")
 
@@ -825,8 +900,11 @@ def get_insider_trades(
                 _cache.set_insider_trades(ticker, [trade.model_dump() for trade in insider_trades])
             return insider_trades
 
-        url = f"https://www.alphavantage.co/query?function=INSIDER_TRANSACTIONS&symbol={ticker}&apikey={alpha_vantage_key}"
-        response = requests.get(url)
+        response = requests.get(
+            "https://www.alphavantage.co/query",
+            params={"function": "INSIDER_TRANSACTIONS", "symbol": ticker, "apikey": alpha_vantage_key},
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
 
         if response.status_code != 200:
             print(f"Error fetching insider data from Alpha Vantage: {response.status_code}")
@@ -888,7 +966,7 @@ def get_insider_trades(
         return insider_trades
 
     except Exception as e:
-        print(f"Error fetching insider trades for {ticker}: {str(e)}")
+        print(f"Error fetching insider trades for {ticker}: {type(e).__name__}")
 
         return []
 
@@ -976,7 +1054,7 @@ def get_crypto_news(ticker: str, end_date: str, start_date: str | None = None, l
         if api_key := api_keys.get("cryptocompare"):
             params["api_key"] = api_key
 
-        response = requests.get(url, params=params)
+        response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
 
         if response.status_code == 200:
             data = response.json()
@@ -1012,7 +1090,7 @@ def get_crypto_news(ticker: str, end_date: str, start_date: str | None = None, l
 
                 return news_list
     except Exception as e:
-        print(f"CryptoCompare news error for {ticker}: {str(e)}")
+        print(f"CryptoCompare news error for {ticker}: {type(e).__name__}")
 
     return []
 
@@ -1021,9 +1099,12 @@ def get_market_cap(
     ticker: str,
     end_date: str,
 ) -> float | None:
-    """Fetch market cap from Yahoo Finance."""
+    """Market cap as of end_date: Yahoo's snapshot when end_date is current, else share count times the close then."""
     try:
         yf_ticker = yf.Ticker(ticker)
+        if not _is_current(end_date):
+            return _market_cap_at(yf_ticker, ticker, end_date)
+
         info = yf_ticker.info
 
         market_cap = info.get("marketCap")

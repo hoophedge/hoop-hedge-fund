@@ -37,8 +37,8 @@ def parse_hedge_fund_response(response):
 
     try:
         return json.loads(response)
-    except:
-        print(f"Error parsing response: {response}")
+    except (json.JSONDecodeError, TypeError) as e:
+        print(f"Error parsing response ({e}): {response}")
         return None
 
 
@@ -92,8 +92,8 @@ def run_hedge_fund(
                     try:
                         portfolio_decision = json.loads(message.content)
                         break
-                    except:
-                        pass
+                    except (json.JSONDecodeError, TypeError) as e:
+                        print(f"{Fore.YELLOW}Skipping unreadable portfolio manager message: {e}{Style.RESET_ALL}")
             else:
                 portfolio_decision = {}
                 print(f"{Fore.RED}Warning: Could not find portfolio decisions in output{Style.RESET_ALL}")

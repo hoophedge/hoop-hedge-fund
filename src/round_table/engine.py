@@ -26,6 +26,7 @@ class AnalystPersona(BaseModel):
     background: str
     biases: str
     initial_position: str = ""
+    agent_key: str = ""
 
 
 class TextResponseBase(BaseModel):
@@ -101,7 +102,7 @@ class TopicsResponse(BaseModel):
                     return {"topics": parsed_json}
                 if isinstance(parsed_json, dict) and "topics" in parsed_json:
                     return parsed_json
-            except:
+            except json.JSONDecodeError:
                 return {"topics": ["Valuation", "Growth prospects", "Competitive position"]}
 
         if isinstance(values, dict) and "topics" in values:
@@ -124,12 +125,12 @@ def simulate_round_table(
 
     progress.update_status("round_table", ticker, "Gathering initial positions")
     for analyst in analysts:
-        if analyst.name in ticker_signals:
+        if analyst.agent_key in ticker_signals:
             try:
                 position = generate_initial_position(
                     analyst_name=analyst.name,
                     ticker=ticker,
-                    ticker_signal=ticker_signals[analyst.name],
+                    ticker_signal=ticker_signals[analyst.agent_key],
                     analyst_style=analyst.style,
                     model_name=model_name,
                     model_provider=model_provider,
@@ -311,7 +312,7 @@ def setup_analysts(ticker_signals):
             persona_key = persona_key
 
         if persona_key in persona_definitions:
-            analysts.append(persona_definitions[persona_key])
+            analysts.append(persona_definitions[persona_key].model_copy(update={"agent_key": agent_name}))
 
     return analysts
 
@@ -386,9 +387,9 @@ def select_primary_debaters(ticker_signals, analysts):
     neutral_analysts = []
 
     for analyst in analysts:
-        if analyst.name in ticker_signals:
-            signal = ticker_signals[analyst.name].get("signal", "").lower()
-            confidence = ticker_signals[analyst.name].get("confidence", 50)
+        if analyst.agent_key in ticker_signals:
+            signal = ticker_signals[analyst.agent_key].get("signal", "").lower()
+            confidence = ticker_signals[analyst.agent_key].get("confidence", 50)
 
             if signal == "bullish":
                 bullish_analysts.append((analyst, confidence))

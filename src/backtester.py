@@ -475,8 +475,8 @@ class Backtester:
         drawdown = (values_df["Portfolio Value"] - rolling_max) / rolling_max
         performance_metrics["max_drawdown"] = drawdown.min() * 100
 
-    def analyze_performance(self):
-        """Creates a performance DataFrame, prints summary stats, and plots equity curve."""
+    def analyze_performance(self, show_plot=True):
+        """Creates a performance DataFrame, prints summary stats, and plots equity curve (unless show_plot is False)."""
         if not self.portfolio_values:
             print("No portfolio data found. Please run the backtest first.")
             return pd.DataFrame()
@@ -496,13 +496,14 @@ class Backtester:
             f"Total Realized Gains/Losses: {Fore.GREEN if total_realized_gains >= 0 else Fore.RED}${total_realized_gains:,.2f}{Style.RESET_ALL}"
         )
 
-        plt.figure(figsize=(12, 6))
-        plt.plot(performance_df.index, performance_df["Portfolio Value"], color="blue")
-        plt.title("Portfolio Value Over Time")
-        plt.ylabel("Portfolio Value ($)")
-        plt.xlabel("Date")
-        plt.grid(True)
-        plt.show()
+        if show_plot:
+            plt.figure(figsize=(12, 6))
+            plt.plot(performance_df.index, performance_df["Portfolio Value"], color="blue")
+            plt.title("Portfolio Value Over Time")
+            plt.ylabel("Portfolio Value ($)")
+            plt.xlabel("Date")
+            plt.grid(True)
+            plt.show()
 
         performance_df["Daily Return"] = performance_df["Portfolio Value"].pct_change().fillna(0)
         daily_rf = 0.0434 / 252

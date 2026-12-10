@@ -27,10 +27,6 @@ class LLMModel(BaseModel):
         """Convert to format needed for questionary choices"""
         return (self.display_name, self.model_name, self.provider.value)
 
-    def is_deepseek(self) -> bool:
-        """Check if the model is a DeepSeek model"""
-        return self.model_name.startswith("deepseek")
-
 
 AVAILABLE_MODELS = [
     LLMModel(

@@ -76,48 +76,32 @@ def technical_analyst_agent(state: AgentState):
         }
 
         progress.update_status("technical_analyst_agent", ticker, "Combining signals")
-        combined_signal = weighted_signal_combination(
-            {
-                "trend": trend_signals,
-                "mean_reversion": mean_reversion_signals,
-                "momentum": momentum_signals,
-                "volatility": volatility_signals,
-                "stat_arb": stat_arb_signals,
-            },
-            strategy_weights,
-        )
+        # A strategy without enough history returns None and is left out of the vote.
+        strategies = {
+            "trend": trend_signals,
+            "mean_reversion": mean_reversion_signals,
+            "momentum": momentum_signals,
+            "volatility": volatility_signals,
+            "stat_arb": stat_arb_signals,
+        }
+        available = {name: signals for name, signals in strategies.items() if signals is not None}
+        combined_signal = weighted_signal_combination(available, strategy_weights)
 
         technical_analysis[ticker] = {
             "signal": combined_signal["signal"],
             "confidence": round(combined_signal["confidence"] * 100),
             "strategy_signals": {
-                "trend_following": {
-                    "signal": trend_signals["signal"],
-                    "confidence": round(trend_signals["confidence"] * 100),
-                    "metrics": normalize_pandas(trend_signals["metrics"]),
-                },
-                "mean_reversion": {
-                    "signal": mean_reversion_signals["signal"],
-                    "confidence": round(mean_reversion_signals["confidence"] * 100),
-                    "metrics": normalize_pandas(mean_reversion_signals["metrics"]),
-                },
-                "momentum": {
-                    "signal": momentum_signals["signal"],
-                    "confidence": round(momentum_signals["confidence"] * 100),
-                    "metrics": normalize_pandas(momentum_signals["metrics"]),
-                },
-                "volatility": {
-                    "signal": volatility_signals["signal"],
-                    "confidence": round(volatility_signals["confidence"] * 100),
-                    "metrics": normalize_pandas(volatility_signals["metrics"]),
-                },
-                "statistical_arbitrage": {
-                    "signal": stat_arb_signals["signal"],
-                    "confidence": round(stat_arb_signals["confidence"] * 100),
-                    "metrics": normalize_pandas(stat_arb_signals["metrics"]),
-                },
+                "trend_following": strategy_report(trend_signals),
+                "mean_reversion": strategy_report(mean_reversion_signals),
+                "momentum": strategy_report(momentum_signals),
+                "volatility": strategy_report(volatility_signals),
+                "statistical_arbitrage": strategy_report(stat_arb_signals),
             },
         }
+        if not available:
+            technical_analysis[ticker][
+                "reasoning"
+            ] = f"Insufficient price data ({len(prices_df)} rows) for any technical strategy"
         progress.update_status("technical_analyst_agent", ticker, "Done")
 
     message = HumanMessage(
@@ -136,10 +120,25 @@ def technical_analyst_agent(state: AgentState):
     }
 
 
+def strategy_report(signals):
+    """One strategy's entry in the output; a strategy without enough data is shown as unavailable."""
+    if signals is None:
+        return {"signal": "unavailable", "confidence": 0, "metrics": {}}
+    return {
+        "signal": signals["signal"],
+        "confidence": round(signals["confidence"] * 100),
+        "metrics": normalize_pandas(signals["metrics"]),
+    }
+
+
 def calculate_trend_signals(prices_df):
     """
-    Advanced trend following strategy using multiple timeframes and indicators
+    Advanced trend following strategy using multiple timeframes and indicators.
+    Like every strategy here, returns None when there is too little price history.
     """
+    if len(prices_df) < 55:
+        return None
+
     ema_8 = calculate_ema(prices_df, 8)
     ema_21 = calculate_ema(prices_df, 21)
     ema_55 = calculate_ema(prices_df, 55)
@@ -150,6 +149,8 @@ def calculate_trend_signals(prices_df):
     medium_trend = ema_21 > ema_55
 
     trend_strength = adx["adx"].iloc[-1] / 100.0
+    if pd.isna(trend_strength):
+        return None
 
     if short_trend.iloc[-1] and medium_trend.iloc[-1]:
         signal = "bullish"
@@ -185,6 +186,9 @@ def calculate_mean_reversion_signals(prices_df):
     rsi_28 = calculate_rsi(prices_df, 28)
 
     price_vs_bb = (prices_df["close"].iloc[-1] - bb_lower.iloc[-1]) / (bb_upper.iloc[-1] - bb_lower.iloc[-1])
+
+    if pd.isna(z_score.iloc[-1]) or pd.isna(price_vs_bb):
+        return None
 
     if z_score.iloc[-1] < -2 and price_vs_bb < 0.2:
         signal = "bullish"
@@ -227,6 +231,8 @@ def calculate_momentum_signals(prices_df):
         mom_12_1 = close.iloc[-1 - TRADING_DAYS_PER_MONTH] / close.iloc[-1 - TRADING_DAYS_PER_YEAR] - 1
 
     momentum_score = (0.4 * mom_1m + 0.3 * mom_3m + 0.3 * mom_6m).iloc[-1]
+    if pd.isna(momentum_score):
+        return None
     if not math.isnan(mom_12_1):
         momentum_score = 0.5 * momentum_score + 0.5 * mom_12_1
 
@@ -273,6 +279,8 @@ def calculate_volatility_signals(prices_df):
 
     current_vol_regime = vol_regime.iloc[-1]
     vol_z = vol_z_score.iloc[-1]
+    if pd.isna(current_vol_regime) or pd.isna(vol_z):
+        return None
 
     if current_vol_regime < 0.8 and vol_z < -1:
         signal = "bullish"
@@ -304,6 +312,9 @@ def calculate_stat_arb_signals(prices_df):
 
     skew = returns.rolling(63).skew()
     kurt = returns.rolling(63).kurt()
+
+    if pd.isna(skew.iloc[-1]):
+        return None
 
     hurst = calculate_hurst_exponent(prices_df["close"])
 
