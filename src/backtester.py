@@ -37,7 +37,7 @@ class Backtester:
         model_name: str = "gpt-6-sol",
         model_provider: str = "OpenAI",
         selected_analysts: list[str] = [],
-        initial_margin_requirement: float = 0.0,
+        initial_margin_requirement: float = 0.5,
         is_crypto: bool = False,
     ):
         """
@@ -246,7 +246,7 @@ class Backtester:
           - market value of long positions
           - unrealized gains/losses for short positions
         """
-        total_value = self.portfolio["cash"]
+        total_value = self.portfolio["cash"] + self.portfolio["margin_used"]
 
         for ticker in self.tickers:
             position = self.portfolio["positions"][ticker]
@@ -255,8 +255,7 @@ class Backtester:
             long_value = position["long"] * price
             total_value += long_value
 
-            if position["short"] > 0:
-                total_value += position["short"] * (position["short_cost_basis"] - price)
+            total_value -= position["short"] * price
 
         return total_value
 
@@ -410,13 +409,7 @@ class Backtester:
                         neutral_count=neutral_count,
                     )
                 )
-            total_realized_gains = sum(
-                self.portfolio["realized_gains"][t]["long"] +
-                self.portfolio["realized_gains"][t]["short"]
-                for t in self.tickers
-            )
-
-            portfolio_return = ((total_value + total_realized_gains) / self.initial_capital - 1) * 100
+            portfolio_return = (total_value / self.initial_capital - 1) * 100
 
             date_rows.append(
                 format_backtest_row(
@@ -591,8 +584,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--margin-requirement",
         type=float,
-        default=0.0,
-        help="Margin ratio for short positions, e.g. 0.5 for 50% (default: 0.0)",
+        default=0.5,
+        help="Margin ratio for short positions, e.g. 0.5 for 50% (default: 0.5)",
     )
     parser.add_argument(
         "--crypto",

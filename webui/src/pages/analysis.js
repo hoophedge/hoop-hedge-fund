@@ -213,19 +213,8 @@ export default function Analysis() {
               };
             });
           } else {
-            // Create fake results as fallback
-            ticker_list.forEach(ticker => {
-              formattedResults.signals[ticker] = {
-                overallSignal: 'neutral',
-                confidence: 70,
-                analysts: selectedAnalysts.map(analyst => ({
-                  name: analyst.label,
-                  signal: Math.random() > 0.5 ? 'bullish' : 'bearish',
-                  confidence: 70,
-                  reasoning: `Analysis for ${ticker} by ${analyst.label} (fallback data)`
-                }))
-              };
-            });
+            setAnalysisError('The server returned no analysis. Check the API server log.');
+            return;
           }
           
           setAnalysisResults(formattedResults);
@@ -237,32 +226,7 @@ export default function Analysis() {
         
         // Don't hide the progress view, just show the error
         setAnalysisError(`Error: ${error.message}. Check console for details.`);
-        
-        // Create fake/fallback results after error for testing
-        setTimeout(() => {
-          const fallbackResults = {
-            tickers: ticker_list,
-            date: new Date().toISOString().split('T')[0],
-            signals: {}
-          };
-          
-          ticker_list.forEach(ticker => {
-            fallbackResults.signals[ticker] = {
-              overallSignal: 'neutral',
-              confidence: 50,
-              analysts: selectedAnalysts.map(analyst => ({
-                name: analyst.label,
-                signal: 'neutral',
-                confidence: 50,
-                reasoning: `ERROR FALLBACK: Analysis for ${ticker} by ${analyst.label}`
-              }))
-            };
-          });
-          
-          setIsAnalyzing(false);
-          setAnalysisResults(fallbackResults);
-          setActiveStep(3);
-        }, 5000);
+        setIsAnalyzing(false);
       });
     }
   };

@@ -108,7 +108,7 @@ def run_hedge_fund(
         print(f"Error running hedge fund: {e}")
         import traceback
         traceback.print_exc()
-        sys.exit(1)
+        raise
 
 
 def start(state: AgentState):
@@ -177,7 +177,7 @@ def run_all_analysts_with_round_table(tickers, start_date, end_date, portfolio, 
         is_crypto=is_crypto,
     )
     
-    from round_table import run_round_table
+    from round_table.main import run_round_table
     round_table_results = run_round_table(
         data={
             "tickers": tickers,
@@ -204,8 +204,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--margin-requirement",
         type=float,
-        default=0.0,
-        help="Initial margin requirement. Defaults to 0.0"
+        default=0.5,
+        help="Initial margin requirement. Defaults to 0.5"
     )
     parser.add_argument("--tickers", type=str, required=True, help="Comma-separated list of stock ticker symbols")
     parser.add_argument(
