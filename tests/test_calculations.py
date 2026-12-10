@@ -81,3 +81,51 @@ def test_hurst_exponent_of_a_random_walk_is_near_one_half():
     random_walk = pd.Series(100 + rng.normal(0, 1, len(dates)).cumsum(), index=dates)
 
     assert calculate_hurst_exponent(random_walk) == pytest.approx(0.5, abs=0.1)
+
+
+def test_house_report_text_yields_each_stock_trade():
+    from tools.congress import parse_report_text
+
+    text = (
+        "Amazon.com, Inc. - Common Stock\n(AMZN) [ST]\nS (partial) 03/16/2026 03/16/2026 $1,001 - $15,000\n"
+        "NVIDIA Corporation (NVDA) [OP] P 04/01/2026 04/20/2026 $15,001 -\n$50,000\n"
+        "US Treasury Note (91282CGJ4) [GS] P 03/24/2026 04/08/2026 $15,001 - $50,000"
+    )
+
+    trades = parse_report_text(text)
+
+    assert [(t["ticker"], t["transaction"], t["asset_type"], t["transaction_date"]) for t in trades] == [
+        ("AMZN", "sale", "stock", "2026-03-16"),
+        ("NVDA", "purchase", "option", "2026-04-01"),
+    ]
+
+
+def test_congress_score_counts_members_not_trades():
+    from agents.nancy_pelosi import analyze_congressional_trading
+    from tools.congress import CongressTrade
+
+    def trade(member, transaction):
+        return CongressTrade(member=member, district="XX01", ticker="ABC", transaction=transaction, asset_type="stock",
+                             transaction_date="2026-01-01", filing_date="2026-01-15", amount="$1,001 - $15,000", doc_id="1")
+
+    one_busy_seller = [trade("A", "sale")] * 20 + [trade(m, "purchase") for m in "BCDE"]
+
+    assert analyze_congressional_trading([])["score"] == 5.0
+    assert analyze_congressional_trading(one_busy_seller)["score"] == 8.0
+
+
+def test_missing_short_interest_is_marked_unavailable_not_bearish():
+    from agents.wsb_agent import analyze_options_potential, analyze_short_squeeze_potential
+
+    assert analyze_short_squeeze_potential(None)["available"] is False
+    assert analyze_options_potential(None)["available"] is False
+    heavy = {"short_percent_of_float": 0.25, "days_to_cover": 6, "float_shares": 40_000_000}
+    assert analyze_short_squeeze_potential(heavy)["score"] == 5
+
+
+def test_headline_scoring():
+    from tools.api import score_headline
+
+    assert score_headline("Stock surges to record after earnings beat") == "positive"
+    assert score_headline("Shares plunge on fraud probe") == "negative"
+    assert score_headline("Company holds annual meeting") == "neutral"

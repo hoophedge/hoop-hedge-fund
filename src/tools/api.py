@@ -5,6 +5,7 @@ import yfinance as yf
 import requests
 from datetime import datetime, timedelta
 import json
+import re
 from typing import List, Dict, Any, Optional
 from functools import lru_cache
 
@@ -24,6 +25,126 @@ from data.models import (
 
 _cache = get_cache()
 
+CACHE_EDGE_SLACK_DAYS = 5
+SNAPSHOT_MAX_AGE_DAYS = 7
+OPTION_EXPIRIES_READ = 4
+POSITIVE_HEADLINE_WORDS = frozenset(
+    "beat beats surge surges soar soars jump jumps rally rallies gain gains rise rises record upgrade upgraded "
+    "upgrades outperform bullish growth profit profits strong boost boosts wins win approval approved raises raised".split()
+)
+NEGATIVE_HEADLINE_WORDS = frozenset(
+    "miss misses plunge plunges slump slumps drop drops fall falls sink sinks tumble tumbles downgrade downgraded "
+    "downgrades underperform bearish loss losses weak cut cuts lawsuit probe investigation recall fraud layoffs warning "
+    "warns bankruptcy decline declines".split()
+)
+
+
+def score_headline(title: str) -> str:
+    """Label a headline positive, negative or neutral."""
+    # shortcut: counts words, blind to negation and sarcasm; replace with a model-scored label when one is affordable per headline.
+    words = set(re.findall(r"[a-z]+", title.lower()))
+    balance = len(words & POSITIVE_HEADLINE_WORDS) - len(words & NEGATIVE_HEADLINE_WORDS)
+    return "positive" if balance > 0 else "negative" if balance < 0 else "neutral"
+
+
+def _is_current(end_date: str) -> bool:
+    return (datetime.now() - datetime.strptime(end_date, "%Y-%m-%d")).days <= SNAPSHOT_MAX_AGE_DAYS
+
+
+def get_short_interest(ticker: str, end_date: str) -> dict | None:
+    """Short interest as last reported by Yahoo, or None.
+
+    Yahoo keeps no history, so a past end_date returns None instead of today's figure.
+    """
+    if not _is_current(end_date):
+        return None
+    try:
+        info = yf.Ticker(ticker).info
+    except Exception as e:
+        print(f"Error fetching short interest for {ticker}: {str(e)}")
+        return None
+    if info.get("shortPercentOfFloat") is None:
+        return None
+    return {
+        "short_percent_of_float": info["shortPercentOfFloat"],
+        "days_to_cover": info.get("shortRatio"),
+        "shares_short": info.get("sharesShort"),
+        "shares_short_prior_month": info.get("sharesShortPriorMonth"),
+        "float_shares": info.get("floatShares"),
+    }
+
+
+def get_options_snapshot(ticker: str, end_date: str) -> dict | None:
+    """Today's option activity over the nearest expiries, or None.
+
+    Yahoo serves the live chain only, so a past end_date returns None.
+    """
+    if not _is_current(end_date):
+        return None
+    try:
+        yf_ticker = yf.Ticker(ticker)
+        expiries = yf_ticker.options[:OPTION_EXPIRIES_READ]
+        if not expiries:
+            return None
+        share_price = yf_ticker.fast_info["last_price"]
+        chains = [yf_ticker.option_chain(expiry) for expiry in expiries]
+    except Exception as e:
+        print(f"Error fetching options for {ticker}: {str(e)}")
+        return None
+
+    call_volume = sum(float(chain.calls["volume"].fillna(0).sum()) for chain in chains)
+    put_volume = sum(float(chain.puts["volume"].fillna(0).sum()) for chain in chains)
+    open_interest = sum(float(chain.calls["openInterest"].fillna(0).sum() + chain.puts["openInterest"].fillna(0).sum()) for chain in chains)
+
+    nearest = chains[0]
+    at_the_money = [
+        float(side.loc[(side["strike"] - share_price).abs().idxmin(), "impliedVolatility"])
+        for side in (nearest.calls, nearest.puts)
+        if not side.empty
+    ]
+    return {
+        "share_price": share_price,
+        "call_volume": call_volume,
+        "put_volume": put_volume,
+        "open_interest": open_interest,
+        "call_put_volume_ratio": call_volume / put_volume if put_volume else None,
+        "implied_volatility": sum(at_the_money) / len(at_the_money) if at_the_money else None,
+    }
+
+
+def _insider_trades_from_yahoo(ticker: str) -> list[InsiderTrade]:
+    """Open-market insider purchases and sales from Yahoo. Grants, gifts and option exercises are left out."""
+    table = yf.Ticker(ticker).insider_transactions
+    if table is None or table.empty:
+        return []
+
+    trades = []
+    for _, row in table.iterrows():
+        text = str(row.get("Text") or "")
+        if not text.startswith(("Sale", "Purchase")) or pd.isna(row.get("Start Date")):
+            continue
+        shares = float(row.get("Shares") or 0)
+        value = float(row.get("Value") or 0) if not pd.isna(row.get("Value")) else 0.0
+        date = pd.Timestamp(row["Start Date"]).strftime("%Y-%m-%d")
+        title = str(row.get("Position") or "")
+        trades.append(InsiderTrade(
+            ticker=ticker,
+            issuer=ticker,
+            name=str(row.get("Insider") or ""),
+            title=title,
+            is_board_director="Director" in title,
+            transaction_date=date,
+            transaction_shares=shares if text.startswith("Purchase") else -shares,
+            transaction_price_per_share=value / shares if shares else None,
+            transaction_value=value,
+            shares_owned_before_transaction=None,
+            shares_owned_after_transaction=None,
+            security_title="Common Stock",
+            filing_date=date,
+        ))
+    return trades
+
+
 def get_api_keys():
     """Get all available API keys with fallback options."""
     return {
@@ -40,7 +161,7 @@ def get_prices(ticker: str, start_date: str, end_date: str, is_crypto: bool = Fa
     cache_key = f"crypto_{ticker}" if is_crypto else ticker
     if cached_data := _cache.get_prices(cache_key):
         filtered_data = [Price(**price) for price in cached_data if start_date <= price["time"] <= end_date]
-        if filtered_data:
+        if filtered_data and _covers(filtered_data, start_date, end_date):
             return filtered_data
 
     if is_crypto:
@@ -127,6 +248,14 @@ def get_prices(ticker: str, start_date: str, end_date: str, is_crypto: bool = Fa
         print(f"Alpha Vantage error for {ticker}: {str(e)}")
     
     return []
+
+def _covers(prices: list[Price], start_date: str, end_date: str) -> bool:
+    """True when cached prices reach both ends of the range, allowing for weekends and holidays."""
+    slack = timedelta(days=CACHE_EDGE_SLACK_DAYS)
+    first = datetime.strptime(min(p.time for p in prices)[:10], "%Y-%m-%d")
+    last = datetime.strptime(max(p.time for p in prices)[:10], "%Y-%m-%d")
+    return first <= datetime.strptime(start_date, "%Y-%m-%d") + slack and last >= datetime.strptime(end_date, "%Y-%m-%d") - slack
+
 
 def get_crypto_prices(ticker: str, start_date: str, end_date: str) -> list[Price]:
     """Fetch cryptocurrency daily prices from Yahoo Finance."""
@@ -650,8 +779,15 @@ def get_insider_trades(
         alpha_vantage_key = os.environ.get("ALPHA_VANTAGE_API_KEY")
         
         if not alpha_vantage_key:
-            print("No Alpha Vantage API key found. Set ALPHA_VANTAGE_API_KEY in your environment.")
-            return []
+            insider_trades = [
+                trade for trade in _insider_trades_from_yahoo(ticker)
+                if (start_date is None or trade.transaction_date >= start_date) and trade.transaction_date <= end_date
+            ]
+            insider_trades.sort(key=lambda x: x.transaction_date, reverse=True)
+            insider_trades = insider_trades[:limit]
+            if insider_trades:
+                _cache.set_insider_trades(ticker, [trade.model_dump() for trade in insider_trades])
+            return insider_trades
         
         url = f"https://www.alphavantage.co/query?function=INSIDER_TRANSACTIONS&symbol={ticker}&apikey={alpha_vantage_key}"
         response = requests.get(url)
@@ -760,7 +896,7 @@ def get_company_news(
             publisher = (news.get('provider') or {}).get('displayName', '')
             author = publisher
             
-            sentiment = "neutral"
+            sentiment = score_headline(news.get('title', ''))
             
             news_item = CompanyNews(
                 ticker=ticker,

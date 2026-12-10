@@ -3,11 +3,18 @@ from langchain_core.messages import HumanMessage
 from graph.state import AgentState, show_agent_reasoning
 from pydantic import BaseModel, Field
 import json
+from datetime import datetime, timedelta
 from typing_extensions import Literal
 from utils.progress import progress
 from utils.llm import call_llm
 
 from tools.api import get_financial_metrics, get_market_cap, search_line_items, get_company_news, get_insider_trades
+from tools.congress import CongressTrade, get_congressional_trades
+
+LOOKBACK_DAYS = 180
+NEUTRAL_SCORE = 5.0
+MAX_POLICY_BONUS = 1.5
+TRADES_SHOWN = 5
 
 
 class NancyPelosiSignal(BaseModel):
@@ -70,24 +77,29 @@ def nancy_pelosi_agent(state: AgentState):
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing policy trends")
         policy_analysis = analyze_policy_trends(company_news, ticker)
 
-        progress.update_status("nancy_pelosi_agent", ticker, "Analyzing information asymmetry")
-        asymmetry_analysis = analyze_information_asymmetry(company_news, insider_trades, ticker)
+        progress.update_status("nancy_pelosi_agent", ticker, "Analyzing corporate insider trades")
+        insider_activity = analyze_insider_activity(insider_trades, end_date)
         
-        progress.update_status("nancy_pelosi_agent", ticker, "Analyzing congressional trading patterns")
-        congressional_trading = analyze_congressional_trading(ticker, insider_trades, company_news)
-        
-        total_score = (
-            legislation_analysis["score"] * 0.2 + 
-            gov_contract_analysis["score"] * 0.2 + 
-            policy_analysis["score"] * 0.2 +
-            asymmetry_analysis["score"] * 0.2 +
-            congressional_trading["score"] * 0.2
+        progress.update_status("nancy_pelosi_agent", ticker, "Reading House trade disclosures")
+        congress_trades = get_congressional_trades(
+            ticker,
+            end_date,
+            lookback_days=LOOKBACK_DAYS,
+            on_progress=lambda status: progress.update_status("nancy_pelosi_agent", ticker, status),
         )
+        congressional_trading = analyze_congressional_trading(congress_trades)
+        
+        # Disclosed trades carry the signal. Headline keyword matches can only add a small tailwind.
+        policy_bonus = min(
+            MAX_POLICY_BONUS,
+            0.05 * (legislation_analysis["score"] + gov_contract_analysis["score"] + policy_analysis["score"]),
+        )
+        total_score = min(10.0, 0.6 * congressional_trading["score"] + 0.4 * insider_activity["score"] + policy_bonus)
         max_possible_score = 10
         
-        if total_score >= 0.65 * max_possible_score:
+        if total_score >= 0.6 * max_possible_score:
             signal = "bullish"
-        elif total_score <= 0.35 * max_possible_score:
+        elif total_score <= 0.4 * max_possible_score:
             signal = "bearish"
         else:
             signal = "neutral"
@@ -99,7 +111,7 @@ def nancy_pelosi_agent(state: AgentState):
             "legislation_analysis": legislation_analysis,
             "gov_contract_analysis": gov_contract_analysis,
             "policy_analysis": policy_analysis,
-            "asymmetry_analysis": asymmetry_analysis,
+            "insider_activity": insider_activity,
             "congressional_trading": congressional_trading,
             "market_cap": market_cap,
         }
@@ -331,140 +343,60 @@ def analyze_policy_trends(company_news: list, ticker: str) -> dict:
     }
 
 
-def analyze_information_asymmetry(company_news: list, insider_trades: list, ticker: str) -> dict:
+def analyze_insider_activity(insider_trades: list, end_date: str) -> dict:
     """
-    Analyze information asymmetry opportunities based on policy knowledge.
-    Looks for patterns indicating potential policy-driven information advantage.
-    
-    This identifies opportunities where policy knowledge creates trading advantage 
-    before public market awareness.
+    Score open-market trades by the company's own insiders, 0 to 10, with 5 as neutral.
+
+    Purchases count for more than sales: insiders sell for many reasons and buy for one.
     """
-    score = 0
-    details = []
-    
-    asymmetry_keywords = [
-        "upcoming announcement", "pending approval", "not yet public", "confidential", 
-        "internal documents", "sources familiar", "expected to announce", "advance notice",
-        "exclusive", "unreleased", "leaked", "to be determined", "advance knowledge",
-        "preliminary results", "draft report", "early findings", "before official release",
-        "closed-door meeting", "private briefing", "insider", "tip", "rumor", "not widely known"
-    ]
-    
-    asymmetry_news_count = 0
-    high_value_asymmetry = 0
-    
-    if company_news:
-        for news in company_news:
-            title_lower = news.title.lower()
-            
-            if any(keyword in title_lower for keyword in asymmetry_keywords):
-                asymmetry_news_count += 1
-                
-                if any(term in title_lower for term in ["approval", "contract award", "investigation", "regulatory action"]):
-                    high_value_asymmetry += 1
-                    details.append(f"High-value information asymmetry: {news.title}")
-    
-    if high_value_asymmetry > 0:
-        score += 3
-        details.append(f"Significant information advantage opportunities: {high_value_asymmetry} high-value items")
-    elif asymmetry_news_count > 2:
-        score += 2
-        details.append(f"Multiple information advantage opportunities: {asymmetry_news_count} items")
-    elif asymmetry_news_count > 0:
-        score += 1
-        details.append(f"Possible information advantage: {asymmetry_news_count} items")
-    
-    if company_news and insider_trades and len(insider_trades) > 0:
-        news_dates = [news.date for news in company_news]
-        trade_dates = [trade.transaction_date for trade in insider_trades if trade.transaction_date]
-        
-        pattern_detected = False
-        for trade_date in trade_dates:
-            for news_date in news_dates:
-                if trade_date and news_date and trade_date < news_date:
-                    days_diff = (datetime.strptime(news_date, "%Y-%m-%d") - datetime.strptime(trade_date, "%Y-%m-%d")).days
-                    if 1 <= days_diff <= 30:
-                        pattern_detected = True
-                        details.append(f"Potential information timing pattern: trading activity {days_diff} days before news")
-                        break
-            if pattern_detected:
-                score += 2
-                break
-    
+    cutoff = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    recent = [trade for trade in insider_trades or [] if trade.transaction_date and trade.transaction_date >= cutoff and trade.transaction_shares]
+    buys = sum(1 for trade in recent if trade.transaction_shares > 0)
+    sells = sum(1 for trade in recent if trade.transaction_shares < 0)
+
+    if not recent:
+        return {"score": NEUTRAL_SCORE, "details": f"No open-market insider trades in the last {LOOKBACK_DAYS} days"}
+
+    score = NEUTRAL_SCORE + min(buys, 5) * 1.0 - min(sells, 10) * 0.2
     return {
-        "score": score,
-        "details": "; ".join(details) if details else "No significant information asymmetry detected"
+        "score": max(0.0, min(10.0, score)),
+        "details": f"{buys} insider purchases and {sells} insider sales in the last {LOOKBACK_DAYS} days",
+        "purchases": buys,
+        "sales": sells,
     }
 
 
-def analyze_congressional_trading(ticker: str, insider_trades: list, company_news: list) -> dict:
+def analyze_congressional_trading(trades: list[CongressTrade]) -> dict:
     """
-    Analyze patterns of congressional trading and policy timing.
-    Looks for relationships between insider activity and policy events.
-    
-    This identifies cases where congressional trading might signal future policy actions.
+    Score trades that House members disclosed in the stock, 0 to 10, with 5 as neutral.
+
+    Counts members, not trades, so one member filing many small lots does not swamp the reading.
+    The score moves away from neutral only as more members are involved.
     """
-    score = 0
-    details = []
-    
-    congress_keywords = [
-        "congress", "congressman", "congresswoman", "senator", "representative", 
-        "house member", "committee chair", "subcommittee", "pelosi", "schumer", 
-        "mcconnell", "committee", "caucus", "congressional trading", "disclosure",
-        "financial disclosure", "stock act", "ethics filing"
-    ]
-    
-    congress_news_count = 0
-    if company_news:
-        for news in company_news:
-            title_lower = news.title.lower()
-            if any(keyword in title_lower for keyword in congress_keywords):
-                congress_news_count += 1
-                details.append(f"Congress-related trading news: {news.title}")
-    
-    if congress_news_count > 2:
-        score += 3
-        details.append(f"Significant congressional trading interest: {congress_news_count} related items")
-    elif congress_news_count > 0:
-        score += 1
-        details.append(f"Some congressional trading interest: {congress_news_count} related items")
-    
-    if insider_trades and len(insider_trades) > 5:
-        buys = sum(1 for trade in insider_trades if trade.transaction_shares > 0)
-        sells = sum(1 for trade in insider_trades if trade.transaction_shares < 0)
-        
-        if buys + sells > 0:
-            buy_ratio = buys / (buys + sells)
-            
-            if buy_ratio > 0.7:
-                score += 3
-                details.append(f"Strong insider buying pattern: {buy_ratio:.0%} buys - indicates positive information advantage")
-            elif buy_ratio < 0.3:
-                score -= 2
-                details.append(f"Strong insider selling pattern: {(1-buy_ratio):.0%} sells - indicates negative information advantage")
-    
-    congress_heavy_sectors = {
-        "tech": ["AAPL", "MSFT", "GOOG", "GOOGL", "META", "AMZN", "NVDA"],
-        "pharma": ["PFE", "JNJ", "MRK", "ABBV", "LLY"],
-        "defense": ["LMT", "RTX", "NOC", "GD", "BA"],
-        "energy": ["XOM", "CVX", "COP", "SLB", "EOG"],
-        "finance": ["JPM", "BAC", "GS", "MS", "WFC"]
-    }
-    
-    for sector, tickers in congress_heavy_sectors.items():
-        if ticker in tickers:
-            score += 1
-            details.append(f"Company in {sector} sector with high congressional trading activity")
-            break
-    
-    high_trading_stocks = ["AAPL", "MSFT", "AMZN", "GOOGL", "TSLA", "NVDA", "PFE", "JNJ"]
-    if ticker in high_trading_stocks:
-        score += 2
-        details.append(f"{ticker} is among top stocks with historical congressional trading activity")
-    
+    buyers = {trade.member for trade in trades if trade.transaction == "purchase"}
+    sellers = {trade.member for trade in trades if trade.transaction == "sale"}
+    members = len(buyers) + len(sellers)
+
+    if not members:
+        return {
+            "score": NEUTRAL_SCORE,
+            "details": f"No House member disclosed a trade in the last {LOOKBACK_DAYS} days",
+            "members_buying": 0,
+            "members_selling": 0,
+            "recent_trades": [],
+        }
+
+    buy_share = len(buyers) / members
+    weight = min(1.0, members / 5)
     return {
-        "score": score,
-        "details": "; ".join(details) if details else "No significant congressional trading patterns detected"
+        "score": NEUTRAL_SCORE + (buy_share - 0.5) * 10 * weight,
+        "details": f"{len(buyers)} House members bought and {len(sellers)} sold in the last {LOOKBACK_DAYS} days ({len(trades)} trades)",
+        "members_buying": len(buyers),
+        "members_selling": len(sellers),
+        "recent_trades": [
+            f"{trade.filing_date}: {trade.member} {trade.transaction} ({trade.asset_type}), {trade.amount}"
+            for trade in trades[:TRADES_SHOWN]
+        ],
     }
 
 
@@ -498,7 +430,13 @@ def generate_pelosi_output(
         ),
         (
             "human",
-            """Based on the following policy-driven analysis, create an investment signal:
+            """Based on the following analysis, create an investment signal.
+
+            The congressional_trading section lists real trades disclosed by House members. Members may file
+            up to 45 days after trading, so the trades are not fresh. The insider_activity section counts
+            open-market trades by the company's own insiders. The other sections are keyword matches on news
+            headlines and are weak evidence. Cite only the trades and counts given. If no trades were disclosed,
+            say so and do not imply a congressional signal.
 
             Analysis Data for {ticker}:
             {analysis_data}

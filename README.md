@@ -48,8 +48,8 @@ that need no model.
 | **Ben Graham** | Stocks priced below their net assets, with a margin of safety. | Yes |
 | **Bill Ackman** | High-quality businesses where an activist could add value. | Yes |
 | **Cathie Wood** | Fast-growing companies with heavy research spending. | Yes |
-| **Nancy Pelosi** | Companies that gain from policy and regulation. | Yes |
-| **WallStreetBets** | Meme stocks, short squeezes and momentum, read from Reddit posts. | Yes |
+| **Nancy Pelosi** | Stock trades that House members disclosed, plus trades by company insiders. | Yes |
+| **WallStreetBets** | Reddit posts, reported short interest and option activity. | Yes |
 | **Technical analyst** | Trend, momentum, mean reversion and volatility in the price history. | No |
 | **Fundamentals analyst** | Profitability, growth and financial health ratios. | No |
 | **Valuation analyst** | Intrinsic value from discounted cash flow and owner earnings. | No |
@@ -128,8 +128,11 @@ Set these in `.env`. Only one model provider key is required.
 | `COINGECKO_API_KEY`, `CRYPTOCOMPARE_API_KEY` | Crypto metrics and news. | No |
 
 Prices and financial statements come from Yahoo Finance and need no key.
-Without the Alpha Vantage key the sentiment analyst has no news or insider
-trades to read.
+Without the Alpha Vantage key, news and insider trades come from Yahoo Finance.
+Congressional trades come from the House Clerk's public archive and need no key.
+The first run downloads a year of reports, which takes about a minute. Senate
+trades are not included. Short interest and option activity exist for the
+current date only, so backtests run without them.
 
 ## Models
 

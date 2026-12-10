@@ -10,7 +10,7 @@ import praw
 from datetime import datetime, timedelta
 import os
 
-from tools.api import get_financial_metrics, get_market_cap, search_line_items, get_company_news
+from tools.api import get_financial_metrics, get_market_cap, search_line_items, get_company_news, get_short_interest, get_options_snapshot
 
 
 class WSBSignal(BaseModel):
@@ -81,17 +81,18 @@ def wsb_agent(state: AgentState):
         meme_analysis = analyze_meme_potential(company_news, ticker, market_cap, reddit_posts)
         
         progress.update_status("wsb_agent", ticker, "Identifying short squeeze potential")
-        squeeze_analysis = analyze_short_squeeze_potential(metrics, financial_line_items, market_cap, ticker)
+        squeeze_analysis = analyze_short_squeeze_potential(get_short_interest(ticker, end_date))
         
         progress.update_status("wsb_agent", ticker, "Analyzing YOLO options potential")
-        options_analysis = analyze_options_potential(metrics, financial_line_items, market_cap)
+        options_analysis = analyze_options_potential(get_options_snapshot(ticker, end_date))
         
         total_score = (
             meme_analysis["score"] + 
             squeeze_analysis["score"] + 
             options_analysis["score"]
         )
-        max_possible_score = 15
+        # A reading with no data is left out of the total, so missing data cannot look bearish.
+        max_possible_score = 5 * sum(analysis.get("available", True) for analysis in (meme_analysis, squeeze_analysis, options_analysis))
         
         if total_score >= 0.6 * max_possible_score:
             signal = "bullish"
@@ -394,178 +395,95 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
     }
 
 
-def analyze_short_squeeze_potential(metrics: list, financial_line_items: list, market_cap: float, ticker: str) -> dict:
+def analyze_short_squeeze_potential(short_interest: dict | None) -> dict:
     """
-    Analyze potential for a short squeeze.
-    
-    Factors:
-    - Short interest ratio (higher is better for a squeeze)
-    - Days to cover (higher is better for a squeeze)
-    - Float size (smaller is better)
-    - Recent price momentum
-    - Institutional vs. retail ownership
+    Score short squeeze potential, 0 to 5, from reported short interest.
+
+    Factors: share of the float sold short, days to cover, float size, and whether shorts are adding.
     """
+    if not short_interest:
+        return {"score": 0, "available": False, "details": "Short interest not available (Yahoo reports it for the current date only)"}
+
     score = 0
     details = []
-    
-    
-    if not metrics or not financial_line_items:
-        return {
-            "score": 0,
-            "details": "Insufficient data to analyze short squeeze potential"
-        }
-    
-    if len(metrics) >= 2:
-        latest = financial_line_items[0]
-        if hasattr(latest, 'cash_and_equivalents') and hasattr(latest, 'total_debt'):
-            if latest.cash_and_equivalents and latest.total_debt:
-                cash_to_debt = latest.cash_and_equivalents / latest.total_debt if latest.total_debt > 0 else float('inf')
-                if cash_to_debt < 0.3:
-                    score += 2
-                    details.append("High cash/debt pressure - boosts squeeze potential")
-                elif cash_to_debt < 0.7:
-                    score += 1
-                    details.append("Moderate cash/debt pressure - some squeeze potential")
-    
-    float_score = 0
-    if market_cap and financial_line_items[0].outstanding_shares:
-        shares = financial_line_items[0].outstanding_shares
-        avg_price = market_cap / shares
-        
-        if shares < 50_000_000:
-            float_score = 3
-            details.append(f"Small float ({shares/1_000_000:.1f}M shares) - perfect for a squeeze!")
-        elif shares < 200_000_000:
-            float_score = 2
-            details.append(f"Medium float ({shares/1_000_000:.1f}M shares) - decent squeeze potential")
-        elif shares < 500_000_000:
-            float_score = 1
-            details.append(f"Large float ({shares/1_000_000:.1f}M shares) - harder to squeeze but possible")
-        else:
-            details.append(f"Huge float ({shares/1_000_000:.1f}M shares) - would take massive volume to squeeze")
-    
-    score += float_score
-    
-    profit_score = 0
-    if len(financial_line_items) >= 2:
-        recent_profits = [item.net_income for item in financial_line_items[:2] if hasattr(item, 'net_income') and item.net_income is not None]
-        if recent_profits and all(profit < 0 for profit in recent_profits):
-            profit_score = 3
-            details.append("Consistently unprofitable - likely high short interest")
-        elif recent_profits and any(profit < 0 for profit in recent_profits):
-            profit_score = 2
-            details.append("Mixed profitability - moderate short interest likely")
-    
-    score += profit_score
-    
-    industry_score = 0
-    if ticker.startswith(('GME', 'AMC', 'BB', 'NOK')):
-        industry_score = 2
-        details.append("Industry with historical squeeze precedent")
-    elif ticker.startswith(('TSLA', 'LCID', 'RIVN')):
-        industry_score = 2
-        details.append("EV sector with high short interest history")
-    elif ticker.startswith(('PLTR', 'AI', 'PATH')):
-        industry_score = 1
-        details.append("Tech sector with moderate short interest potential")
-    
-    score += industry_score
-    
+
+    percent_of_float = short_interest["short_percent_of_float"]
+    if percent_of_float >= 0.20:
+        score += 3
+    elif percent_of_float >= 0.10:
+        score += 2
+    elif percent_of_float >= 0.05:
+        score += 1
+    details.append(f"{percent_of_float:.1%} of the float is sold short")
+
+    days_to_cover = short_interest.get("days_to_cover")
+    if days_to_cover is not None:
+        if days_to_cover >= 5:
+            score += 1
+        details.append(f"{days_to_cover:.1f} days to cover")
+
+    float_shares = short_interest.get("float_shares")
+    if float_shares:
+        if float_shares < 50_000_000:
+            score += 1
+        details.append(f"float of {float_shares / 1_000_000:.0f}M shares")
+
+    shares_short, prior = short_interest.get("shares_short"), short_interest.get("shares_short_prior_month")
+    if shares_short and prior:
+        change = shares_short / prior - 1
+        details.append(f"shares short {'up' if change >= 0 else 'down'} {abs(change):.0%} from last month")
+
     return {
-        "score": min(score, 10) / 2,
+        "score": min(score, 5),
+        "available": True,
         "details": "; ".join(details),
-        "float_score": float_score,
-        "profit_score": profit_score,
-        "industry_score": industry_score
+        "short_percent_of_float": percent_of_float,
+        "days_to_cover": days_to_cover,
     }
 
 
-def analyze_options_potential(metrics: list, financial_line_items: list, market_cap: float) -> dict:
+def analyze_options_potential(options: dict | None) -> dict:
     """
-    Analyze a stock's potential for options trading strategies popular on WSB.
-    
-    Factors:
-    - Price volatility (higher is better for options)
-    - Options chain liquidity (estimated)
-    - Price point (not too low, not too high)
-    - Catalyst potential from news or events
-    - Earnings surprise history
+    Score option activity, 0 to 5, from today's option chain.
+
+    Factors: calls traded against puts, volume against open interest, and implied volatility.
     """
+    if not options:
+        return {"score": 0, "available": False, "details": "Option chain not available (Yahoo serves it for the current date only)"}
+
     score = 0
     details = []
-    
-    if not metrics or not financial_line_items or not market_cap:
-        return {
-            "score": 0,
-            "details": "Insufficient data for options analysis"
-        }
-    
-    share_price = 0
-    if financial_line_items[0].outstanding_shares and financial_line_items[0].outstanding_shares > 0:
-        share_price = market_cap / financial_line_items[0].outstanding_shares
-    
-    price_score = 0
-    if 10 <= share_price <= 500:
-        price_score = 3
-        details.append(f"Perfect price range for options: ${share_price:.2f} - liquid chains")
-    elif 5 <= share_price < 10:
-        price_score = 2
-        details.append(f"Affordable options but less liquid: ${share_price:.2f}")
-    elif 500 < share_price <= 1000:
-        price_score = 2
-        details.append(f"High-priced options: ${share_price:.2f} - expensive premiums but good leverage")
-    elif share_price > 1000:
-        price_score = 1
-        details.append(f"Very expensive options: ${share_price:.2f} - may need spreads")
-    elif share_price > 0:
-        price_score = 1
-        details.append(f"Too cheap for good options: ${share_price:.2f} - penny stock territory")
-    
-    score += price_score
-    
-    vol_score = 0
-    if len(metrics) >= 2:
-        pe_ratio = metrics[0].price_to_earnings_ratio
-        if pe_ratio is not None and (pe_ratio < 0 or pe_ratio > 100):
-            vol_score = 3
-            details.append(f"High expected volatility: P/E ratio {pe_ratio:.1f}")
-        elif pe_ratio is not None and pe_ratio > 50:
-            vol_score = 2
-            details.append(f"Moderate expected volatility: P/E ratio {pe_ratio:.1f}")
-        elif pe_ratio is not None:
-            vol_score = 1
-            details.append(f"Lower expected volatility: P/E ratio {pe_ratio:.1f}")
-    
-    score += vol_score
-    
-    mcap_score = 0
-    if market_cap > 10_000_000_000:
-        mcap_score = 3
-        details.append(f"Large cap (${market_cap/1_000_000_000:.1f}B) - liquid options market")
-    elif market_cap > 2_000_000_000:
-        mcap_score = 2
-        details.append(f"Mid cap (${market_cap/1_000_000_000:.1f}B) - decent options liquidity")
-    elif market_cap > 300_000_000:
-        mcap_score = 1
-        details.append(f"Small cap (${market_cap/1_000_000:.1f}M) - limited options liquidity")
-    else:
-        details.append(f"Micro cap (${market_cap/1_000_000:.1f}M) - poor options liquidity")
-    
-    score += mcap_score
-    
-    if financial_line_items[0].research_and_development and financial_line_items[0].revenue:
-        rd_to_revenue = financial_line_items[0].research_and_development / financial_line_items[0].revenue
-        if rd_to_revenue > 0.2:
+
+    ratio = options.get("call_put_volume_ratio")
+    if ratio is not None:
+        if ratio >= 2:
+            score += 2
+        elif ratio >= 1.2:
             score += 1
-            details.append(f"High R&D spending ({rd_to_revenue:.1%} of revenue) - potential for binary events")
-    
+        details.append(f"{ratio:.1f} calls traded per put")
+
+    volume = options["call_volume"] + options["put_volume"]
+    if options["open_interest"]:
+        turnover = volume / options["open_interest"]
+        if turnover >= 0.5:
+            score += 1
+        details.append(f"today's volume is {turnover:.0%} of open interest")
+
+    implied_volatility = options.get("implied_volatility")
+    if implied_volatility is not None:
+        if implied_volatility >= 0.8:
+            score += 2
+        elif implied_volatility >= 0.5:
+            score += 1
+        details.append(f"at-the-money implied volatility {implied_volatility:.0%}")
+
     return {
-        "score": min(score, 10) / 2,
+        "score": min(score, 5),
+        "available": True,
         "details": "; ".join(details),
-        "price": share_price,
-        "price_score": price_score,
-        "volatility_score": vol_score,
-        "market_cap_score": mcap_score
+        "price": options["share_price"],
+        "call_put_volume_ratio": ratio,
+        "implied_volatility": implied_volatility,
     }
 
 

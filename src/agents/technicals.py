@@ -1,4 +1,5 @@
 import math
+from datetime import datetime, timedelta
 
 from langchain_core.messages import HumanMessage
 
@@ -10,6 +11,11 @@ import numpy as np
 
 from tools.api import get_prices, prices_to_df
 from utils.progress import progress
+
+
+PRICE_HISTORY_DAYS = 400
+TRADING_DAYS_PER_MONTH = 21
+TRADING_DAYS_PER_YEAR = 252
 
 
 def technical_analyst_agent(state: AgentState):
@@ -31,9 +37,11 @@ def technical_analyst_agent(state: AgentState):
     for ticker in tickers:
         progress.update_status("technical_analyst_agent", ticker, "Analyzing price data")
 
+        # The indicators need up to a year of history, whatever window the run asked for.
+        history_start = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=PRICE_HISTORY_DAYS)).strftime("%Y-%m-%d")
         prices = get_prices(
             ticker=ticker,
-            start_date=start_date,
+            start_date=min(start_date, history_start) if start_date else history_start,
             end_date=end_date,
         )
 
@@ -212,7 +220,15 @@ def calculate_momentum_signals(prices_df):
     volume_momentum = prices_df["volume"] / volume_ma
 
 
+    # 12-1 momentum: the return over the past year, leaving out the latest month (Jegadeesh and Titman, 1993).
+    close = prices_df["close"]
+    mom_12_1 = float("nan")
+    if len(close) > TRADING_DAYS_PER_YEAR:
+        mom_12_1 = close.iloc[-1 - TRADING_DAYS_PER_MONTH] / close.iloc[-1 - TRADING_DAYS_PER_YEAR] - 1
+
     momentum_score = (0.4 * mom_1m + 0.3 * mom_3m + 0.3 * mom_6m).iloc[-1]
+    if not math.isnan(mom_12_1):
+        momentum_score = 0.5 * momentum_score + 0.5 * mom_12_1
 
     volume_confirmation = volume_momentum.iloc[-1] > 1.0
 
@@ -233,6 +249,7 @@ def calculate_momentum_signals(prices_df):
             "momentum_1m": float(mom_1m.iloc[-1]),
             "momentum_3m": float(mom_3m.iloc[-1]),
             "momentum_6m": float(mom_6m.iloc[-1]),
+            "momentum_12_1": float(mom_12_1),
             "volume_momentum": float(volume_momentum.iloc[-1]),
         },
     }
