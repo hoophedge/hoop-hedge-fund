@@ -1,136 +1,159 @@
-# hoophedge - Under development
+<div align="center">
 
-Leverage the latest AI, Realtime Financial stats, news, algorithms, reddit posts... to make trading decisions for you. 
+# hoop-hedge-fund
 
-Powered by:
-- Nancy Pelosi's highly intelligent plays
-- avg WSB regard and his posts on the reddit
-- boomer buffett's boomer logic
-- And more! 
-- Jim cramar to be added...
+**A panel of AI analysts argues about a stock, then a portfolio manager decides.**
 
-Basically created an AI chatroom where boomer buffet and wsb regard work together as a hedge fund.
+Runs from the command line or a local web page. For research and learning, not for real trades.
 
-This is a fork of [ai-hedge-fund](https://github.com/virattt/ai-hedge-fund) By [viratt](https://github.com/virattt) 
+![Python](https://img.shields.io/badge/Python-3.12_|_3.13-1a7f37)
+![Web UI](https://img.shields.io/badge/web_UI-Next.js_14-1a7f37)
+![Prices](https://img.shields.io/badge/prices-Yahoo_Finance-1a7f37)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1a7f37)](LICENSE)
 
-## Key Features
+[Install](#install) · [Use](#use) · [API keys](#api-keys) · [Models](#models) · [Credits](#credits) · [MIT license](LICENSE)
 
-### Multi-Agent System
-- **Value Investing Team**: Warren Buffett, Charlie Munger, Ben Graham
-- **Growth & Innovation**: Cathie Wood, Bill Ackman
-- **Alternative Strategies**: Nancy Pelosi (policy edge), WSB (momentum/memes)
-- **Technical Specialists**: Price action, fundamentals, sentiment analysis
-- **Risk Management**: Position sizing, portfolio optimization
+</div>
 
-### Round Table Discussions
-- Real-time AI conversations between agents
-- Debate investment theses and challenge assumptions
-- Reach consensus through structured dialogue
-- Natural language interactions with personality
+---
 
-### Analysis Capabilities
-- Multi-source financial data integration
-- Technical and fundamental analysis
-- Sentiment analysis from news and social media
-- Cryptocurrency market analysis
-- Portfolio management and risk assessment
+hoop-hedge-fund sends one or more tickers to a set of analysts. Each analyst
+reads the same market data and returns a signal with a confidence. A risk
+manager sets position limits, and a portfolio manager turns the signals into a
+buy, sell, short, cover or hold decision.
 
-### Modern Web Interface
-- Real-time analysis updates
-- Interactive charts and visualizations
-- Backtesting capabilities
-- Trade history and performance tracking
+Seven of the analysts are language-model personas. Four are plain calculations
+that need no model.
 
-## Installation
+> [!WARNING]
+> This project does not place trades and is not investment advice. The output
+> is a model's opinion about public data.
 
-### Prerequisites
-- Python 3.9+
-- Poetry (Python package manager)
-- Node.js 16+ (for web UI)
-- At least one LLM API key (OpenAI, Anthropic, Groq, or Gemini)
+## Contents
 
-### Quick Start
+- [Analysts](#analysts)
+- [Install](#install)
+- [Use](#use)
+- [API keys](#api-keys)
+- [Models](#models)
+- [Known limits](#known-limits)
+- [Credits](#credits)
 
-1. Clone the repository:
+## Analysts
+
+| Analyst | What it looks for | Uses a model |
+| --- | --- | --- |
+| **Warren Buffett** | Good businesses at a fair price. | Yes |
+| **Charlie Munger** | Moats, management quality and predictable earnings. | Yes |
+| **Ben Graham** | Stocks priced below their net assets, with a margin of safety. | Yes |
+| **Bill Ackman** | High-quality businesses where an activist could add value. | Yes |
+| **Cathie Wood** | Fast-growing companies with heavy research spending. | Yes |
+| **Nancy Pelosi** | Companies that gain from policy and regulation. | Yes |
+| **WallStreetBets** | Meme stocks, short squeezes and momentum, read from Reddit posts. | Yes |
+| **Technical analyst** | Trend, momentum, mean reversion and volatility in the price history. | No |
+| **Fundamentals analyst** | Profitability, growth and financial health ratios. | No |
+| **Valuation analyst** | Intrinsic value from discounted cash flow and owner earnings. | No |
+| **Sentiment analyst** | Insider trades and news headlines. | No |
+
+The **round table** option makes the analysts debate each other's signals
+before the portfolio manager decides.
+
+## Install
+
+You need Python 3.12 or 3.13, [Poetry](https://python-poetry.org/docs/#installation),
+and an API key for one model provider. The web page also needs Node.js 18 or
+later.
+
 ```bash
-git clone https://github.com/KRSHH/ritadel.git
-cd ritadel
-```
-
-2. Install Poetry if needed:
-```bash
-curl -sSL https://install.python-poetry.org | python3 -
-```
-
-3. Install dependencies:
-```bash
-poetry install
-```
-
-4. Set up environment variables:
-```bash
+git clone https://github.com/hoophedge/hoop-hedge-fund.git
+cd hoop-hedge-fund
+poetry install --no-root
 cp .env.example .env
-# Edit .env with your API keys
 ```
 
-5. Start the web interface:
+Open `.env` and add a key for at least one model provider. See
+[API keys](#api-keys).
+
+## Use
+
+### Command line
+
 ```bash
-# Terminal 1: Start API server
+# Analyze three stocks over the last three months
+poetry run python src/main.py --tickers AAPL,MSFT,NVDA
+
+# Print each analyst's reasoning
+poetry run python src/main.py --tickers AAPL --show-reasoning
+
+# Add a round table debate
+poetry run python src/main.py --tickers TSLA --round-table
+
+# Analyze crypto
+poetry run python src/main.py --tickers BTC,ETH --crypto
+
+# Backtest over a date range
+poetry run python src/backtester.py --tickers AAPL --start-date 2026-01-01 --end-date 2026-06-30
+```
+
+The program asks which analysts and which model to use. `--start-date` and
+`--end-date` take `YYYY-MM-DD`. `--initial-cash` sets the starting cash for
+`main.py`, and `--initial-capital` does the same for the backtester.
+
+### Web page
+
+Start the API server and the page in two terminals.
+
+```bash
+# Terminal 1
 poetry run python webui.py --api
 
-# Terminal 2: Start web UI
+# Terminal 2
 cd webui
 npm install
 npm run dev
 ```
 
-Visit http://localhost:3000 to access the web interface.
+Open http://localhost:3000. On Windows, `start-servers.bat` starts both.
 
-### Round Table conference output example (CLI) -
-![image](https://github.com/user-attachments/assets/1fa62f93-62b1-4af8-b2f6-9469eea17fa8)
+## API keys
 
-## Usage
+Set these in `.env`. Only one model provider key is required.
 
-### Command Line Interface
-```bash
-# Basic analysis
-poetry run python src/main.py --ticker AAPL,MSFT,NVDA
+| Variable | Needed for | Required |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY` or `GEMINI_API_KEY` | The model personas and the portfolio manager. | One of them |
+| `ALPHA_VANTAGE_API_KEY` | News and insider trades for the sentiment analyst. | No |
+| `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | The WallStreetBets analyst. | No |
+| `STOCKDATA_API_KEY`, `FINNHUB_API_KEY`, `EODHD_API_KEY` | Backup price and news sources. | No |
+| `COINGECKO_API_KEY`, `CRYPTOCOMPARE_API_KEY` | Crypto metrics and news. | No |
 
-# Round table discussion
-poetry run python src/main.py --ticker TSLA --round-table
+Prices and financial statements come from Yahoo Finance and need no key.
+Without the Alpha Vantage key the sentiment analyst has no news or insider
+trades to read.
 
-# Backtest with custom parameters
-poetry run python src/backtester.py --ticker BTC-USD,ETH-USD --crypto --initial-cash 100000
-```
-### Web Interface
-1. Navigate to http://localhost:3000
-2. Select analysis type (single analysis, backtest, or round table)
-3. Enter ticker symbols
-4. Choose AI analysts to include
-5. View real-time analysis and discussions
+## Models
 
-## Configuration
+| Provider | Models |
+| --- | --- |
+| Anthropic | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` |
+| OpenAI | `gpt-6-sol`, `gpt-6-astra` |
+| Groq | `openai/gpt-oss-120b` |
+| Gemini | `gemini-3.8-flash` |
 
-### Required API Keys
-- At least one LLM provider (OpenAI/Anthropic/Groq/Gemini)
-- Alpha Vantage (free tier available)
-- Reddit API (for WSB agent)
+The list is in `src/llm/models.py`. Providers retire model names, so update
+that file when a name stops working.
 
-### Optional API Keys
-- StockData.org (100 free requests/day)
-- Finnhub
-- EOD Historical Data
-- CoinGecko (for crypto)
-- CryptoCompare (for crypto)
+## Known limits
 
-See `.env.example` for all configuration options.
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+- The backtester calls the model once per analyst per trading day, so a long
+  date range costs real money.
+- A model call that fails three times is replaced by a neutral default signal.
+  The run finishes, but that analyst's opinion is missing.
+- The crypto path reuses analysts written for company financials. Treat its
+  output with more doubt than the stock path.
 
 ## Credits
 
-This is a fork of [ai-hedge-fund](https://github.com/virattt/ai-hedge-fund) By [viratt](https://github.com/virattt) 
-
-yfinance used for financial data
+hoop-hedge-fund is a fork of [ritadel](https://github.com/KRSHH/ritadel) by
+KRSHH, which is a fork of [ai-hedge-fund](https://github.com/virattt/ai-hedge-fund)
+by Virat Singh. Both are MIT licensed, and so is this fork.
