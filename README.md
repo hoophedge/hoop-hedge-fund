@@ -6,6 +6,7 @@
 
 Runs from the command line or a local web page. For research and learning, not for real trades.
 
+[![checks](https://github.com/hoophedge/hoop-hedge-fund/actions/workflows/ci.yml/badge.svg)](https://github.com/hoophedge/hoop-hedge-fund/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12_to_3.15-1a7f37)
 ![Web UI](https://img.shields.io/badge/web_UI-Next.js_14-1a7f37)
 ![Prices](https://img.shields.io/badge/prices-Yahoo_Finance-1a7f37)
