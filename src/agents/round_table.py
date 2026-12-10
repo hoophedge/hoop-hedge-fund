@@ -45,19 +45,16 @@ def round_table(data, model_name, model_provider, show_reasoning=True):
     
     print(f"Available signals from: {list(analyst_signals.keys())}")
     
-    # Skip risk management and portfolio management signals
     filtered_signals = {
         agent: signals for agent, signals in analyst_signals.items() 
         if agent not in ["risk_management_agent", "master_agent", "round_table_agent"]
     }
     
-    # Initialize round table analysis for each ticker
     round_table_analysis = {}
     
     for ticker in tickers:
         progress.update_status("round_table", ticker, "Collecting analyst inputs")
         
-        # Collect all individual agent signals for this ticker
         ticker_signals = {}
         for agent_name, signals in filtered_signals.items():
             if ticker in signals:
@@ -71,7 +68,6 @@ def round_table(data, model_name, model_provider, show_reasoning=True):
         print(f"{Fore.CYAN}Found {len(ticker_signals)} analyst signals for {ticker}{Style.RESET_ALL}")
         progress.update_status("round_table", ticker, f"Simulating discussion with {len(ticker_signals)} analysts")
         
-        # Simulate the round table discussion
         round_table_output = simulate_round_table(
             ticker=ticker,
             ticker_signals=ticker_signals,
@@ -79,7 +75,6 @@ def round_table(data, model_name, model_provider, show_reasoning=True):
             model_provider=model_provider,
         )
         
-        # Store analysis
         round_table_analysis[ticker] = {
             "signal": round_table_output.signal,
             "confidence": round_table_output.confidence,
@@ -90,10 +85,8 @@ def round_table(data, model_name, model_provider, show_reasoning=True):
             "conversation_transcript": round_table_output.conversation_transcript
         }
         
-        # Always print the header to show we're running
         print(f"\n{Fore.WHITE}{Style.BRIGHT}===== INVESTMENT ROUND TABLE: {Fore.CYAN}{ticker}{Fore.WHITE} ====={Style.RESET_ALL}")
         
-        # Print the conversation transcript in a readable format
         if show_reasoning:
             print_readable_conversation(round_table_output.conversation_transcript)
             print(f"\n{Fore.WHITE}{Style.BRIGHT}===== CONCLUSION ====={Style.RESET_ALL}")
@@ -101,7 +94,6 @@ def round_table(data, model_name, model_provider, show_reasoning=True):
             print(f"{Fore.YELLOW}Confidence: {Fore.WHITE}{round_table_output.confidence}%{Style.RESET_ALL}")
             print(f"{Fore.YELLOW}Reasoning: {Fore.WHITE}{round_table_output.reasoning}{Style.RESET_ALL}\n")
         else:
-            # Print just a summary if show_reasoning is off
             transcript_preview = round_table_output.conversation_transcript.split('\n')[:5]
             print('\n'.join(transcript_preview))
             print(f"{Fore.YELLOW}... [Set --show-reasoning to see full conversation] ...{Style.RESET_ALL}")
@@ -109,7 +101,6 @@ def round_table(data, model_name, model_provider, show_reasoning=True):
         print(f"{Fore.WHITE}{Style.BRIGHT}{'=' * 80}{Style.RESET_ALL}\n")
         progress.update_status("round_table", ticker, "Discussion completed")
     
-    # Display the comprehensive analysis if requested
     if show_reasoning:
         show_agent_reasoning(round_table_analysis, "Investment Round Table")
     
@@ -120,7 +111,6 @@ def print_readable_conversation(transcript: str):
     """Format and print the conversation in a more readable way with color coding."""
     lines = transcript.split('\n')
     
-    # Define colors for different analysts
     analyst_colors = {
         "Warren Buffett": Fore.GREEN,
         "Charlie Munger": Fore.GREEN + Style.BRIGHT,
@@ -143,20 +133,16 @@ def print_readable_conversation(transcript: str):
         if not line:
             continue
             
-        # Check if this line starts a new speaker
         for analyst in analyst_colors:
             if line.startswith(f"{analyst}:") or line.startswith(f"**{analyst}:**"):
                 current_analyst = analyst
-                # Format: Analyst name in color, then the message
                 name_end = line.find(':') + 1
                 print(f"{analyst_colors[analyst]}{line[:name_end]}{Style.RESET_ALL}{line[name_end:]}")
                 break
         else:
-            # Continuation of previous speaker or general text
             if current_analyst and not any(marker in line for marker in ['===', '---', '***']):
                 print(f"  {line}")
             else:
-                # Section headers or other formatting
                 print(f"{Fore.WHITE}{Style.BRIGHT}{line}{Style.RESET_ALL}")
 
 
@@ -266,13 +252,11 @@ def simulate_round_table(
         )
     ])
 
-    # Generate the prompt
     prompt = template.invoke({
         "ticker_signals": json.dumps(ticker_signals, indent=2),
         "ticker": ticker
     })
 
-    # Create default factory for RoundTableOutput
     def create_default_output():
         return RoundTableOutput(
             signal="neutral",

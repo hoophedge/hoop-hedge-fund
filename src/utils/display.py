@@ -6,9 +6,8 @@ import os
 
 def sort_analyst_signals(signals):
     """Sort analyst signals in a consistent order."""
-    # Create order mapping from ANALYST_ORDER
     analyst_order = {display: idx for idx, (display, _) in enumerate(ANALYST_ORDER)}
-    analyst_order["Risk Management"] = len(ANALYST_ORDER)  # Add Risk Management at the end
+    analyst_order["Risk Management"] = len(ANALYST_ORDER)
 
     return sorted(signals, key=lambda x: analyst_order.get(x[0], 999))
 
@@ -25,12 +24,10 @@ def print_trading_output(result: dict) -> None:
         print(f"{Fore.RED}No trading decisions available{Style.RESET_ALL}")
         return
 
-    # Print decisions for each ticker
     for ticker, decision in decisions.items():
         print(f"\n{Fore.WHITE}{Style.BRIGHT}Analysis for {Fore.CYAN}{ticker}{Style.RESET_ALL}")
         print(f"{Fore.WHITE}{Style.BRIGHT}{'=' * 50}{Style.RESET_ALL}")
 
-        # Prepare analyst signals table for this ticker
         table_data = []
         for agent, signals in result.get("analyst_signals", {}).items():
             if ticker not in signals:
@@ -54,7 +51,6 @@ def print_trading_output(result: dict) -> None:
                 ]
             )
 
-        # Sort the signals according to the predefined order
         table_data = sort_analyst_signals(table_data)
 
         print(f"\n{Fore.WHITE}{Style.BRIGHT}ANALYST SIGNALS:{Style.RESET_ALL} [{Fore.CYAN}{ticker}{Style.RESET_ALL}]")
@@ -67,7 +63,6 @@ def print_trading_output(result: dict) -> None:
             )
         )
 
-        # Print Trading Decision Table
         action = decision.get("action", "").upper()
         action_color = {"BUY": Fore.GREEN, "SELL": Fore.RED, "HOLD": Fore.YELLOW}.get(action, Fore.WHITE)
 
@@ -83,10 +78,8 @@ def print_trading_output(result: dict) -> None:
         print(f"\n{Fore.WHITE}{Style.BRIGHT}TRADING DECISION:{Style.RESET_ALL} [{Fore.CYAN}{ticker}{Style.RESET_ALL}]")
         print(tabulate(decision_data, tablefmt="grid", colalign=("left", "right")))
 
-        # Print Reasoning
         print(f"\n{Fore.WHITE}{Style.BRIGHT}Reasoning:{Style.RESET_ALL} {Fore.CYAN}{decision.get('reasoning')}{Style.RESET_ALL}")
 
-    # Print Portfolio Summary
     print(f"\n{Fore.WHITE}{Style.BRIGHT}PORTFOLIO SUMMARY:{Style.RESET_ALL}")
     portfolio_data = []
     for ticker, decision in decisions.items():
@@ -119,10 +112,8 @@ def print_trading_output(result: dict) -> None:
 
 def print_backtest_results(table_rows: list) -> None:
     """Print the backtest results in a nicely formatted table"""
-    # Clear the screen
     os.system("cls" if os.name == "nt" else "clear")
 
-    # Split rows into ticker rows and summary rows
     ticker_rows = []
     summary_rows = []
 
@@ -133,12 +124,10 @@ def print_backtest_results(table_rows: list) -> None:
             ticker_rows.append(row)
 
     
-    # Display latest portfolio summary
     if summary_rows:
         latest_summary = summary_rows[-1]
         print(f"\n{Fore.WHITE}{Style.BRIGHT}PORTFOLIO SUMMARY:{Style.RESET_ALL}")
 
-        # Extract values and remove commas before converting to float
         cash_str = latest_summary[7].split("$")[1].split(Style.RESET_ALL)[0].replace(",", "")
         position_str = latest_summary[6].split("$")[1].split(Style.RESET_ALL)[0].replace(",", "")
         total_str = latest_summary[8].split("$")[1].split(Style.RESET_ALL)[0].replace(",", "")
@@ -148,18 +137,15 @@ def print_backtest_results(table_rows: list) -> None:
         print(f"Total Value: {Fore.WHITE}${float(total_str):,.2f}{Style.RESET_ALL}")
         print(f"Return: {latest_summary[9]}")
         
-        # Display performance metrics if available
-        if latest_summary[10]:  # Sharpe ratio
+        if latest_summary[10]:
             print(f"Sharpe Ratio: {latest_summary[10]}")
-        if latest_summary[11]:  # Sortino ratio
+        if latest_summary[11]:
             print(f"Sortino Ratio: {latest_summary[11]}")
-        if latest_summary[12]:  # Max drawdown
+        if latest_summary[12]:
             print(f"Max Drawdown: {latest_summary[12]}")
 
-    # Add vertical spacing
     print("\n" * 2)
 
-    # Print the table with just ticker rows
     print(
         tabulate(
             ticker_rows,
@@ -177,21 +163,20 @@ def print_backtest_results(table_rows: list) -> None:
             ],
             tablefmt="grid",
             colalign=(
-                "left",  # Date
-                "left",  # Ticker
-                "center",  # Action
-                "right",  # Quantity
-                "right",  # Price
-                "right",  # Shares
-                "right",  # Position Value
-                "right",  # Bullish
-                "right",  # Bearish
-                "right",  # Neutral
+                "left",
+                "left",
+                "center",
+                "right",
+                "right",
+                "right",
+                "right",
+                "right",
+                "right",
+                "right",
             ),
         )
     )
 
-    # Add vertical spacing
     print("\n" * 4)
 
 
@@ -216,7 +201,6 @@ def format_backtest_row(
     max_drawdown: float = None,
 ) -> list[any]:
     """Format a row for the backtest results table"""
-    # Color the action
     action_color = {
         "BUY": Fore.GREEN,
         "COVER": Fore.GREEN,
@@ -230,17 +214,17 @@ def format_backtest_row(
         return [
             date,
             f"{Fore.WHITE}{Style.BRIGHT}PORTFOLIO SUMMARY{Style.RESET_ALL}",
-            "",  # Action
-            "",  # Quantity
-            "",  # Price
-            "",  # Shares
-            f"{Fore.YELLOW}${total_position_value:,.2f}{Style.RESET_ALL}",  # Total Position Value
-            f"{Fore.CYAN}${cash_balance:,.2f}{Style.RESET_ALL}",  # Cash Balance
-            f"{Fore.WHITE}${total_value:,.2f}{Style.RESET_ALL}",  # Total Value
-            f"{return_color}{return_pct:+.2f}%{Style.RESET_ALL}",  # Return
-            f"{Fore.YELLOW}{sharpe_ratio:.2f}{Style.RESET_ALL}" if sharpe_ratio is not None else "",  # Sharpe Ratio
-            f"{Fore.YELLOW}{sortino_ratio:.2f}{Style.RESET_ALL}" if sortino_ratio is not None else "",  # Sortino Ratio
-            f"{Fore.RED}{max_drawdown:.2f}%{Style.RESET_ALL}" if max_drawdown is not None else "",  # Max Drawdown
+            "",
+            "",
+            "",
+            "",
+            f"{Fore.YELLOW}${total_position_value:,.2f}{Style.RESET_ALL}",
+            f"{Fore.CYAN}${cash_balance:,.2f}{Style.RESET_ALL}",
+            f"{Fore.WHITE}${total_value:,.2f}{Style.RESET_ALL}",
+            f"{return_color}{return_pct:+.2f}%{Style.RESET_ALL}",
+            f"{Fore.YELLOW}{sharpe_ratio:.2f}{Style.RESET_ALL}" if sharpe_ratio is not None else "",
+            f"{Fore.YELLOW}{sortino_ratio:.2f}{Style.RESET_ALL}" if sortino_ratio is not None else "",
+            f"{Fore.RED}{max_drawdown:.2f}%{Style.RESET_ALL}" if max_drawdown is not None else "",
         ]
     else:
         return [

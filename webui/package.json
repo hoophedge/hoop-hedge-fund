@@ -16,13 +16,13 @@
     "axios": "^1.8.2",
     "chart.js": "^4.4.8",
     "framer-motion": "^10.18.0",
-    "next": "^14.0.1",
+    "next": "^14.2.35",
     "react": "^18.3.1",
     "react-chartjs-2": "^5.3.0",
     "react-dom": "^18.3.1",
+    "react-draggable": "^4.4.6",
     "react-syntax-highlighter": "^15.6.1",
-    "recharts": "^2.15.1",
-    "react-draggable": "^4.4.6"
+    "recharts": "^2.15.1"
   },
   "devDependencies": {
     "@types/node": "^20.8.10",
@@ -30,7 +30,7 @@
     "@types/react-dom": "^18.2.14",
     "autoprefixer": "^10.4.16",
     "eslint": "^8.53.0",
-    "eslint-config-next": "14.0.1",
+    "eslint-config-next": "^14.2.35",
     "postcss": "^8.4.31",
     "tailwindcss": "^3.3.5",
     "typescript": "^5.2.2"

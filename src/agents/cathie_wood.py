@@ -32,11 +32,9 @@ def cathie_wood_agent(state: AgentState):
 
     for ticker in tickers:
         progress.update_status("cathie_wood_agent", ticker, "Fetching financial metrics")
-        # You can adjust these parameters (period="annual"/"ttm", limit=5/10, etc.)
         metrics = get_financial_metrics(ticker, end_date, period="annual", limit=5)
 
         progress.update_status("cathie_wood_agent", ticker, "Gathering financial line items")
-        # Request multiple periods of data (annual or TTM) for a more robust view.
         financial_line_items = search_line_items(
             ticker,
             [
@@ -71,9 +69,8 @@ def cathie_wood_agent(state: AgentState):
         progress.update_status("cathie_wood_agent", ticker, "Calculating valuation & high-growth scenario")
         valuation_analysis = analyze_cathie_wood_valuation(financial_line_items, market_cap)
 
-        # Combine partial scores or signals
         total_score = disruptive_analysis["score"] + innovation_analysis["score"] + valuation_analysis["score"]
-        max_possible_score = 15  # Adjust weighting as desired
+        max_possible_score = 15
 
         if total_score >= 0.7 * max_possible_score:
             signal = "bullish"
@@ -142,21 +139,18 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
             "details": "Insufficient data to analyze disruptive potential"
         }
 
-    # 1. Revenue Growth Analysis - Check for accelerating growth
     revenues = [item.revenue for item in financial_line_items if item.revenue]
-    if len(revenues) >= 3:  # Need at least 3 periods to check acceleration
+    if len(revenues) >= 3:
         growth_rates = []
         for i in range(len(revenues)-1):
             if revenues[i] and revenues[i+1]:
                 growth_rate = (revenues[i+1] - revenues[i]) / abs(revenues[i]) if revenues[i] != 0 else 0
                 growth_rates.append(growth_rate)
 
-        # Check if growth is accelerating
         if len(growth_rates) >= 2 and growth_rates[-1] > growth_rates[0]:
             score += 2
             details.append(f"Revenue growth is accelerating: {(growth_rates[-1]*100):.1f}% vs {(growth_rates[0]*100):.1f}%")
 
-        # Check absolute growth rate
         latest_growth = growth_rates[-1] if growth_rates else 0
         if latest_growth > 1.0:
             score += 3
@@ -170,25 +164,22 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
     else:
         details.append("Insufficient revenue data for growth analysis")
 
-    # 2. Gross Margin Analysis - Check for expanding margins
     gross_margins = [item.gross_margin for item in financial_line_items if hasattr(item, 'gross_margin') and item.gross_margin is not None]
     if len(gross_margins) >= 2:
         margin_trend = gross_margins[-1] - gross_margins[0]
-        if margin_trend > 0.05:  # 5% improvement
+        if margin_trend > 0.05:
             score += 2
             details.append(f"Expanding gross margins: +{(margin_trend*100):.1f}%")
         elif margin_trend > 0:
             score += 1
             details.append(f"Slightly improving gross margins: +{(margin_trend*100):.1f}%")
 
-        # Check absolute margin level
-        if gross_margins[-1] > 0.50:  # High margin business
+        if gross_margins[-1] > 0.50:
             score += 2
             details.append(f"High gross margin: {(gross_margins[-1]*100):.1f}%")
     else:
         details.append("Insufficient gross margin data")
 
-    # 3. Operating Leverage Analysis
     revenues = [item.revenue for item in financial_line_items if item.revenue]
     operating_expenses = [
         item.operating_expense
@@ -206,11 +197,10 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
     else:
         details.append("Insufficient data for operating leverage analysis")
 
-    # 4. R&D Investment Analysis
     rd_expenses = [item.research_and_development for item in financial_line_items if hasattr(item, 'research_and_development') and item.research_and_development is not None]
     if rd_expenses and revenues:
         rd_intensity = rd_expenses[-1] / revenues[-1]
-        if rd_intensity > 0.15:  # High R&D intensity
+        if rd_intensity > 0.15:
             score += 3
             details.append(f"High R&D investment: {(rd_intensity*100):.1f}% of revenue")
         elif rd_intensity > 0.08:
@@ -222,8 +212,7 @@ def analyze_disruptive_potential(metrics: list, financial_line_items: list) -> d
     else:
         details.append("No R&D data available")
 
-    # Normalize score to be out of 5
-    max_possible_score = 12  # Sum of all possible points
+    max_possible_score = 12
     normalized_score = (score / max_possible_score) * 5
 
     return {
@@ -253,7 +242,6 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
             "details": "Insufficient data to analyze innovation-driven growth"
         }
 
-    # 1. R&D Investment Trends
     rd_expenses = [
         item.research_and_development
         for item in financial_line_items
@@ -262,16 +250,14 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     revenues = [item.revenue for item in financial_line_items if item.revenue]
 
     if rd_expenses and revenues and len(rd_expenses) >= 2:
-        # Check R&D growth rate
         rd_growth = (rd_expenses[-1] - rd_expenses[0]) / abs(rd_expenses[0]) if rd_expenses[0] != 0 else 0
-        if rd_growth > 0.5:  # 50% growth in R&D
+        if rd_growth > 0.5:
             score += 3
             details.append(f"Strong R&D investment growth: +{(rd_growth*100):.1f}%")
         elif rd_growth > 0.2:
             score += 2
             details.append(f"Moderate R&D investment growth: +{(rd_growth*100):.1f}%")
 
-        # Check R&D intensity trend
         rd_intensity_start = rd_expenses[0] / revenues[0]
         rd_intensity_end = rd_expenses[-1] / revenues[-1]
         if rd_intensity_end > rd_intensity_start:
@@ -280,10 +266,8 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient R&D data for trend analysis")
 
-    # 2. Free Cash Flow Analysis
     fcf_vals = [item.free_cash_flow for item in financial_line_items if hasattr(item, 'free_cash_flow') and item.free_cash_flow is not None]
     if fcf_vals and len(fcf_vals) >= 2:
-        # Check FCF growth and consistency
         fcf_growth = (fcf_vals[-1] - fcf_vals[0]) / abs(fcf_vals[0])
         positive_fcf_count = sum(1 for f in fcf_vals if f > 0)
 
@@ -299,12 +283,10 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient FCF data for analysis")
 
-    # 3. Operating Efficiency Analysis
     op_margin_vals = [item.operating_margin for item in financial_line_items 
                      if hasattr(item, 'operating_margin') and item.operating_margin is not None]
     
     if op_margin_vals and len(op_margin_vals) >= 2:
-        # Check margin improvement
         margin_trend = op_margin_vals[-1] - op_margin_vals[0]
 
         if op_margin_vals[-1] > 0.15 and margin_trend > 0:
@@ -319,7 +301,6 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient operating margin data")
 
-    # 4. Capital Allocation Analysis
     capex = [item.capital_expenditure for item in financial_line_items if hasattr(item, 'capital_expenditure') and item.capital_expenditure]
     if capex and revenues and len(capex) >= 2:
         capex_intensity = abs(capex[-1]) / revenues[-1]
@@ -334,12 +315,10 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient CAPEX data")
 
-    # 5. Growth Reinvestment Analysis
     dividends = [item.dividends_and_other_cash_distributions for item in financial_line_items if hasattr(item, 'dividends_and_other_cash_distributions') and item.dividends_and_other_cash_distributions]
     if dividends and fcf_vals:
-        # Check if company prioritizes reinvestment over dividends
         latest_payout_ratio = dividends[-1] / fcf_vals[-1] if fcf_vals[-1] != 0 else 1
-        if latest_payout_ratio < 0.2:  # Low dividend payout ratio suggests reinvestment focus
+        if latest_payout_ratio < 0.2:
             score += 2
             details.append("Strong focus on reinvestment over dividends")
         elif latest_payout_ratio < 0.4:
@@ -348,8 +327,7 @@ def analyze_innovation_growth(metrics: list, financial_line_items: list) -> dict
     else:
         details.append("Insufficient dividend data")
 
-    # Normalize score to be out of 5
-    max_possible_score = 15  # Sum of all possible points
+    max_possible_score = 15
     normalized_score = (score / max_possible_score) * 5
 
     return {
@@ -382,9 +360,7 @@ def analyze_cathie_wood_valuation(financial_line_items: list, market_cap: float)
             "intrinsic_value": None
         }
 
-    # Instead of a standard DCF, let's assume a higher growth rate for an innovative company.
-    # Example values:
-    growth_rate = 0.20  # 20% annual growth
+    growth_rate = 0.20
     discount_rate = 0.15
     terminal_multiple = 25
     projection_years = 5
@@ -395,7 +371,6 @@ def analyze_cathie_wood_valuation(financial_line_items: list, market_cap: float)
         pv = future_fcf / ((1 + discount_rate) ** year)
         present_value += pv
 
-    # Terminal Value
     terminal_value = (fcf * (1 + growth_rate) ** projection_years * terminal_multiple) \
                      / ((1 + discount_rate) ** projection_years)
     intrinsic_value = present_value + terminal_value
@@ -479,4 +454,3 @@ def generate_cathie_wood_output(
         default_factory=create_default_cathie_wood_signal,
     )
 
-# source: https://ark-invest.com

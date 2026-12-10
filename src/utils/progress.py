@@ -47,7 +47,6 @@ class AgentProgress:
         self.table.columns.clear()
         self.table.add_column(width=100)
 
-        # Sort agents with Risk Management and Portfolio Management at the bottom
         def sort_key(item):
             agent_name = item[0]
             if "risk_management" in agent_name:
@@ -61,7 +60,6 @@ class AgentProgress:
             status = info["status"]
             ticker = info["ticker"]
 
-            # Create the status text with appropriate styling
             if status.lower() == "done":
                 style = Style(color="green", bold=True)
                 symbol = "✓"
@@ -84,5 +82,4 @@ class AgentProgress:
             self.table.add_row(status_text)
 
 
-# Create a global instance
 progress = AgentProgress()

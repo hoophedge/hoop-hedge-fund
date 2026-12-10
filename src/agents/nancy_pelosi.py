@@ -34,7 +34,6 @@ def nancy_pelosi_agent(state: AgentState):
     
     for ticker in tickers:
         progress.update_status("nancy_pelosi_agent", ticker, "Fetching financial metrics")
-        # Fetch required data
         metrics = get_financial_metrics(ticker, end_date, period="annual", limit=5)
         
         progress.update_status("nancy_pelosi_agent", ticker, "Gathering financial line items")
@@ -46,7 +45,7 @@ def nancy_pelosi_agent(state: AgentState):
                 "outstanding_shares",
                 "total_assets",
                 "research_and_development",
-                "goodwill_and_intangible_assets",  # Often higher in gov contractors
+                "goodwill_and_intangible_assets",
             ],
             end_date,
             period="annual",
@@ -57,11 +56,9 @@ def nancy_pelosi_agent(state: AgentState):
         market_cap = get_market_cap(ticker, end_date)
         
         progress.update_status("nancy_pelosi_agent", ticker, "Getting recent news")
-        # Analysis of recent news for policy/regulatory mentions
         company_news = get_company_news(ticker, end_date, limit=100)
         
         progress.update_status("nancy_pelosi_agent", ticker, "Fetching insider trading data")
-        # Get insider trading data to identify patterns
         insider_trades = get_insider_trades(ticker, end_date, limit=100)
         
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing legislation impact")
@@ -79,7 +76,6 @@ def nancy_pelosi_agent(state: AgentState):
         progress.update_status("nancy_pelosi_agent", ticker, "Analyzing congressional trading patterns")
         congressional_trading = analyze_congressional_trading(ticker, insider_trades, company_news)
         
-        # Calculate total score with higher weight on information asymmetry and congressional trading
         total_score = (
             legislation_analysis["score"] * 0.2 + 
             gov_contract_analysis["score"] * 0.2 + 
@@ -89,15 +85,13 @@ def nancy_pelosi_agent(state: AgentState):
         )
         max_possible_score = 10
         
-        # Generate trading signal
-        if total_score >= 0.65 * max_possible_score:  # Lower threshold - biased toward action
+        if total_score >= 0.65 * max_possible_score:
             signal = "bullish"
         elif total_score <= 0.35 * max_possible_score:
             signal = "bearish"
         else:
             signal = "neutral"
         
-        # Combine all analysis results
         analysis_data[ticker] = {
             "signal": signal,
             "score": total_score,
@@ -118,7 +112,6 @@ def nancy_pelosi_agent(state: AgentState):
             model_provider=state["metadata"]["model_provider"],
         )
         
-        # Store analysis in consistent format with other agents
         pelosi_analysis[ticker] = {
             "signal": pelosi_output.signal,
             "confidence": pelosi_output.confidence,
@@ -127,17 +120,14 @@ def nancy_pelosi_agent(state: AgentState):
         
         progress.update_status("nancy_pelosi_agent", ticker, "Done")
     
-    # Create the message
     message = HumanMessage(
         content=json.dumps(pelosi_analysis),
         name="nancy_pelosi_agent"
     )
     
-    # Show reasoning if requested
     if state["metadata"]["show_reasoning"]:
         show_agent_reasoning(pelosi_analysis, "Nancy Pelosi Agent")
     
-    # Add the signal to the analyst_signals list
     state["data"]["analyst_signals"]["nancy_pelosi_agent"] = pelosi_analysis
     
     return {
@@ -157,7 +147,6 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
             "details": "No news data available for legislation analysis"
         }
     
-    # Keywords related to policy and legislation
     legislation_keywords = [
         "bill", "act", "legislation", "congress", "senate", "house", "regulation", 
         "regulatory", "policy", "subsidies", "tax credit", "incentive", "stimulus",
@@ -166,22 +155,18 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
         "earmark", "omnibus", "reconciliation"
     ]
     
-    # Score parameters
     score = 0
     relevant_news_count = 0
     positive_legislation_count = 0
     negative_legislation_count = 0
     details = []
     
-    # Legislation analysis
     for news in company_news:
         title_lower = news.title.lower()
         
-        # Check for legislation-related news
         if any(keyword in title_lower for keyword in legislation_keywords):
             relevant_news_count += 1
             
-            # Score the sentiment for legislation impact
             sentiment = news.sentiment if hasattr(news, 'sentiment') and news.sentiment else "neutral"
             
             if sentiment == "positive":
@@ -193,15 +178,12 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
                 score -= 1
                 details.append(f"Negative legislation impact: {news.title}")
     
-    # Additional score boost for significant legislative activity
     if relevant_news_count > 5:
         score += 1
         details.append(f"High legislative activity: {relevant_news_count} relevant news items")
     
-    # Calculate net sentiment
     net_sentiment = positive_legislation_count - negative_legislation_count
     
-    # Interpret the results in more direct terms
     if net_sentiment > 3:
         score += 3
         details.append(f"Highly favorable legislative outlook: +{net_sentiment} - positions before public awareness advisable")
@@ -216,7 +198,7 @@ def analyze_legislation_impact(company_news: list, ticker: str) -> dict:
         details.append(f"Negative legislative outlook: {net_sentiment} - portfolio adjustments may be prudent")
     
     return {
-        "score": max(0, score),  # Ensure score is not negative
+        "score": max(0, score),
         "details": "; ".join(details) if details else "No significant legislative impacts detected",
         "relevant_news_count": relevant_news_count,
         "positive_legislation_count": positive_legislation_count,
@@ -237,7 +219,6 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
     score = 0
     details = []
     
-    # Contract-related news keywords
     contract_keywords = [
         "contract", "procurement", "award", "bid", "tender", "government deal", 
         "federal contract", "defense contract", "agency award", "government client",
@@ -245,7 +226,6 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
         "request for proposal", "RFP", "no-bid contract", "sole source"
     ]
     
-    # Check for contract-related news
     contract_news_count = 0
     if company_news:
         for news in company_news:
@@ -261,9 +241,7 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
         score += 1
         details.append(f"Some contract news: {contract_news_count} related items")
     
-    # Analyze financial data for government contract indicators
     if financial_line_items and len(financial_line_items) > 0:
-        # High goodwill often indicates acquisitions of government contractors
         if hasattr(financial_line_items[0], 'goodwill_and_intangible_assets') and financial_line_items[0].goodwill_and_intangible_assets:
             goodwill_to_assets_ratio = financial_line_items[0].goodwill_and_intangible_assets / financial_line_items[0].total_assets if financial_line_items[0].total_assets else 0
             
@@ -271,7 +249,6 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
                 score += 1
                 details.append(f"High goodwill ratio ({goodwill_to_assets_ratio:.2f}) suggests acquisitions of contracted businesses")
         
-        # Stable revenue patterns often indicate long-term government contracts
         revenues = [item.revenue for item in financial_line_items if hasattr(item, 'revenue') and item.revenue is not None]
         if len(revenues) >= 3:
             revenue_volatility = sum(abs((revenues[i] / revenues[i+1]) - 1) for i in range(len(revenues)-1)) / (len(revenues)-1) if all(r > 0 for r in revenues) else 1
@@ -283,7 +260,6 @@ def analyze_government_contracts(financial_line_items: list, company_news: list)
                 score += 1
                 details.append(f"Relatively stable revenue (volatility: {revenue_volatility:.2f}) suggests possible contract base")
     
-    # Connect contract potential to investment recommendation
     if score >= 4:
         details.append("Strong government contracting position represents significant profit opportunity")
     elif score >= 2:
@@ -305,7 +281,6 @@ def analyze_policy_trends(company_news: list, ticker: str) -> dict:
     score = 0
     details = []
     
-    # Keywords for policy areas often subject to government action
     policy_areas = {
         'technology': ['tech', 'technology', 'software', 'data', 'privacy', 'cybersecurity', 'ai', 'artificial intelligence'],
         'healthcare': ['health', 'medical', 'medicare', 'medicaid', 'affordable care', 'pharma', 'drug', 'vaccine'],
@@ -315,7 +290,6 @@ def analyze_policy_trends(company_news: list, ticker: str) -> dict:
         'defense': ['defense', 'military', 'security', 'weapons', 'contractor', 'army', 'navy', 'air force']
     }
     
-    # Count news by policy area
     policy_area_counts = {area: 0 for area in policy_areas}
     trending_policy_areas = []
     
@@ -326,7 +300,6 @@ def analyze_policy_trends(company_news: list, ticker: str) -> dict:
             if any(keyword in title_lower for keyword in keywords):
                 policy_area_counts[area] += 1
     
-    # Identify trending policy areas (areas with significant news coverage)
     for area, count in policy_area_counts.items():
         if count > 5:
             trending_policy_areas.append(area)
@@ -337,13 +310,11 @@ def analyze_policy_trends(company_news: list, ticker: str) -> dict:
             score += 0.5
             details.append(f"Some {area} policy activity: {count} news items - worth monitoring closely")
     
-    # Additional score for sectors with current legislative momentum
     priority_sectors = ['infrastructure', 'technology', 'healthcare', 'energy']
     if any(area in priority_sectors for area in trending_policy_areas):
         score += 2
         details.append(f"Company in high-priority policy sectors: {[area for area in trending_policy_areas if area in priority_sectors]} - favorable positioning")
     
-    # Analysis of policy implications
     if len(trending_policy_areas) > 1:
         score += 1
         details.append(f"Multiple policy areas ({', '.join(trending_policy_areas)}) create cross-sector opportunities")
@@ -371,7 +342,6 @@ def analyze_information_asymmetry(company_news: list, insider_trades: list, tick
     score = 0
     details = []
     
-    # Key terms indicating potential information asymmetry
     asymmetry_keywords = [
         "upcoming announcement", "pending approval", "not yet public", "confidential", 
         "internal documents", "sources familiar", "expected to announce", "advance notice",
@@ -380,7 +350,6 @@ def analyze_information_asymmetry(company_news: list, insider_trades: list, tick
         "closed-door meeting", "private briefing", "insider", "tip", "rumor", "not widely known"
     ]
     
-    # Check for news indicating non-public information
     asymmetry_news_count = 0
     high_value_asymmetry = 0
     
@@ -391,12 +360,10 @@ def analyze_information_asymmetry(company_news: list, insider_trades: list, tick
             if any(keyword in title_lower for keyword in asymmetry_keywords):
                 asymmetry_news_count += 1
                 
-                # Identify particularly valuable asymmetric information
                 if any(term in title_lower for term in ["approval", "contract award", "investigation", "regulatory action"]):
                     high_value_asymmetry += 1
                     details.append(f"High-value information asymmetry: {news.title}")
     
-    # Score based on potential information advantage
     if high_value_asymmetry > 0:
         score += 3
         details.append(f"Significant information advantage opportunities: {high_value_asymmetry} high-value items")
@@ -407,19 +374,16 @@ def analyze_information_asymmetry(company_news: list, insider_trades: list, tick
         score += 1
         details.append(f"Possible information advantage: {asymmetry_news_count} items")
     
-    # Analyze timing patterns between news and insider activity
     if company_news and insider_trades and len(insider_trades) > 0:
-        # Look for insider trading before significant news
         news_dates = [news.date for news in company_news]
         trade_dates = [trade.transaction_date for trade in insider_trades if trade.transaction_date]
         
-        # Simple pattern detection - this could be enhanced with more sophisticated analysis
         pattern_detected = False
         for trade_date in trade_dates:
             for news_date in news_dates:
                 if trade_date and news_date and trade_date < news_date:
                     days_diff = (datetime.strptime(news_date, "%Y-%m-%d") - datetime.strptime(trade_date, "%Y-%m-%d")).days
-                    if 1 <= days_diff <= 30:  # Trading within 30 days before news
+                    if 1 <= days_diff <= 30:
                         pattern_detected = True
                         details.append(f"Potential information timing pattern: trading activity {days_diff} days before news")
                         break
@@ -443,7 +407,6 @@ def analyze_congressional_trading(ticker: str, insider_trades: list, company_new
     score = 0
     details = []
     
-    # Congressional trading keywords in news
     congress_keywords = [
         "congress", "congressman", "congresswoman", "senator", "representative", 
         "house member", "committee chair", "subcommittee", "pelosi", "schumer", 
@@ -451,7 +414,6 @@ def analyze_congressional_trading(ticker: str, insider_trades: list, company_new
         "financial disclosure", "stock act", "ethics filing"
     ]
     
-    # Check for congressional trading related news
     congress_news_count = 0
     if company_news:
         for news in company_news:
@@ -467,13 +429,10 @@ def analyze_congressional_trading(ticker: str, insider_trades: list, company_new
         score += 1
         details.append(f"Some congressional trading interest: {congress_news_count} related items")
     
-    # Analyze buy/sell patterns for potential information advantage
     if insider_trades and len(insider_trades) > 5:
-        # Count buys vs sells
         buys = sum(1 for trade in insider_trades if trade.transaction_shares > 0)
         sells = sum(1 for trade in insider_trades if trade.transaction_shares < 0)
         
-        # Calculate buy/sell ratio
         if buys + sells > 0:
             buy_ratio = buys / (buys + sells)
             
@@ -484,7 +443,6 @@ def analyze_congressional_trading(ticker: str, insider_trades: list, company_new
                 score -= 2
                 details.append(f"Strong insider selling pattern: {(1-buy_ratio):.0%} sells - indicates negative information advantage")
     
-    # Check for specific sectors with high congressional trading activity
     congress_heavy_sectors = {
         "tech": ["AAPL", "MSFT", "GOOG", "GOOGL", "META", "AMZN", "NVDA"],
         "pharma": ["PFE", "JNJ", "MRK", "ABBV", "LLY"],
@@ -499,7 +457,6 @@ def analyze_congressional_trading(ticker: str, insider_trades: list, company_new
             details.append(f"Company in {sector} sector with high congressional trading activity")
             break
     
-    # Finally, check known historically high congressional trading stocks
     high_trading_stocks = ["AAPL", "MSFT", "AMZN", "GOOGL", "TSLA", "NVDA", "PFE", "JNJ"]
     if ticker in high_trading_stocks:
         score += 2
@@ -556,13 +513,11 @@ def generate_pelosi_output(
         )
     ])
 
-    # Generate the prompt
     prompt = template.invoke({
         "analysis_data": json.dumps(analysis_data, indent=2),
         "ticker": ticker
     })
 
-    # Create default factory for NancyPelosiSignal
     def create_default_signal():
         return NancyPelosiSignal(signal="neutral", confidence=0.0, reasoning="Error in analysis, defaulting to neutral")
 

@@ -8,7 +8,7 @@ const Draggable = dynamic(() => import('react-draggable'), { ssr: false });
 
 // Our client-side only component
 function ConsoleComponent() {
-  const [messages, setMessages] = useState(['Ritadel console initialized']);
+  const [messages, setMessages] = useState(['hoop-hedge-fund console initialized']);
   const [connected, setConnected] = useState(false);
   const consoleRef = useRef(null);
   const [dimensions, setDimensions] = useState({ width: 600, height: 400 });
@@ -133,7 +133,7 @@ function ConsoleComponent() {
                 fontWeight: 'bold'
               }
             }}>
-              ritadel console {connected ? '(Connected)' : '(Disconnected)'}
+              hoop-hedge-fund console {connected ? '(Connected)' : '(Disconnected)'}
             </Typography>
           </Box>
           <IconButton size="small" sx={{ color: '#33ff33' }} onClick={() => setMessages([])}>

@@ -25,55 +25,40 @@ class AnalystPersona(BaseModel):
     biases: str
     initial_position: str = ""
 
-# Base response model that handles either direct text or common JSON formats
 class TextResponseBase(BaseModel):
     text: str
     
-    # Add a validator to handle multiple response formats
     @root_validator(pre=True)
     def extract_text_from_various_formats(cls, values):
-        # If already a string, just use it
         if isinstance(values, str):
             return {"text": values}
         
-        # If it's a dict, look for common patterns
         if isinstance(values, dict):
-            # Format {"text": "content"} - direct mapping
             if "text" in values:
                 return values
                 
-            # Format {"query": "content"} - extract content
             if "query" in values:
                 return {"text": values["query"]}
                 
-            # Format {"question": "content"} - common format in our errors
             if "question" in values:
                 return {"text": values["question"]}
                 
-            # Format {"response": "content"} - common format in our errors 
             if "response" in values:
                 return {"text": values["response"]}
                 
-            # Format {"answer": "content"} - another common format in our errors
             if "answer" in values:
                 return {"text": values["answer"]}
                 
-            # Format {"Analyst Name": "content"} - take the first value
             if len(values) == 1:
                 return {"text": next(iter(values.values()))}
                 
-            # Format with message content
             if "content" in values:
                 return {"text": values["content"]}
                 
-            # If we have a dict but can't find a standard pattern,
-            # serialize it back to a string
             return {"text": str(values)}
             
-        # For any other type, convert to string
         return {"text": str(values)}
 
-# Response models for different conversation parts
 class InitialPositionResponse(TextResponseBase):
     pass
 
@@ -97,24 +82,19 @@ class TopicsResponse(BaseModel):
     
     @root_validator(pre=True)
     def extract_topics(cls, values):
-        # Handle string that might be a list
         if isinstance(values, str):
             try:
-                # Try to parse as JSON
                 parsed_json = json.loads(values)
                 if isinstance(parsed_json, list):
                     return {"topics": parsed_json}
                 if isinstance(parsed_json, dict) and "topics" in parsed_json:
                     return parsed_json
             except:
-                # If parsing fails, use some default topics
                 return {"topics": ["Valuation", "Growth prospects", "Competitive position"]}
         
-        # If we already have a dict with topics, just use it
         if isinstance(values, dict) and "topics" in values:
             return values
             
-        # For any other case, return default topics
         return {"topics": ["Valuation", "Growth prospects", "Competitive position"]}
 
 def simulate_round_table(
@@ -124,14 +104,11 @@ def simulate_round_table(
     model_provider: str,
 ) -> RoundTableOutput:
     """Simulate a round table discussion among analysts with multiple API calls."""
-    # Setup the analysts based on signals
     analysts = setup_analysts(ticker_signals)
     
-    # Start with the moderator's introduction
     progress.update_status("round_table", ticker, "Starting moderated discussion")
     full_transcript = generate_moderator_intro(ticker)
     
-    # Phase 1: Initial positions (separate API call for each analyst)
     progress.update_status("round_table", ticker, "Gathering initial positions")
     for analyst in analysts:
         if analyst.name in ticker_signals:
@@ -146,21 +123,16 @@ def simulate_round_table(
                 )
                 analyst.initial_position = position
                 full_transcript += f"\n\n{analyst.name}: {position}"
-                # Add small delays between analysts to simulate real discussion timing
                 time.sleep(0.5)
             except Exception as e:
-                # Continue with other analysts if one fails
                 print(f"Error generating position for {analyst.name}: {e}")
                 continue
     
-    # Phase 2: Interactive questioning and debate (multiple turns)
     progress.update_status("round_table", ticker, "Starting interactive debate")
     
     conversation_turns = []
-    # Select which analysts will participate most actively based on signals
     primary_debaters = select_primary_debaters(ticker_signals, analysts)
     
-    # First round of questioning (focus on challenging assumptions)
     try:
         progress.update_status("round_table", ticker, "First round: Challenging assumptions")
         questions = generate_questions(
@@ -176,7 +148,6 @@ def simulate_round_table(
         print(f"Error in questioning phase: {e}")
         questions = []
     
-    # Second round: deeper debate on key disagreements
     try:
         progress.update_status("round_table", ticker, "Second round: Deeper debate")
         debate_exchanges = generate_debate_exchanges(
@@ -192,7 +163,6 @@ def simulate_round_table(
         print(f"Error in debate phase: {e}")
         debate_exchanges = []
     
-    # Final round: synthesis and position refinement
     try:
         progress.update_status("round_table", ticker, "Final round: Synthesis")
         current_transcript = full_transcript + "\n\n" + "\n\n".join(conversation_turns)
@@ -207,10 +177,8 @@ def simulate_round_table(
     except Exception as e:
         print(f"Error in synthesis phase: {e}")
     
-    # Add all conversation turns to the transcript
     full_transcript += "\n\n" + "\n\n".join(conversation_turns)
     
-    # Moderator conclusion
     try:
         moderator_conclusion = generate_moderator_conclusion(
             ticker=ticker,
@@ -223,7 +191,6 @@ def simulate_round_table(
         print(f"Error generating conclusion: {e}")
         full_transcript += f"\n\nModerator: Thank you all for your insights on {ticker}. This concludes our discussion."
     
-    # Generate final analysis and decision
     progress.update_status("round_table", ticker, "Generating final analysis")
     try:
         final_analysis = generate_final_analysis(
@@ -235,7 +202,6 @@ def simulate_round_table(
         )
     except Exception as e:
         print(f"Error generating final analysis: {e}")
-        # Create a default analysis
         final_analysis = {
             "signal": "neutral",
             "confidence": 50.0,
@@ -328,9 +294,7 @@ def setup_analysts(ticker_signals):
         )
     }
     
-    # Add analysts that have signals
     for agent_name, signal in ticker_signals.items():
-        # Convert agent name to persona key (remove "_agent" suffix if present)
         persona_key = agent_name
         if persona_key.endswith("_agent"):
             persona_key = persona_key
@@ -399,7 +363,6 @@ def generate_initial_position(analyst_name, ticker, ticker_signal, analyst_style
 
 def select_primary_debaters(ticker_signals, analysts):
     """Select which analysts will lead the debate based on signals and conviction."""
-    # Pick analysts with strongest conviction (highest/lowest confidence) and contradictory views
     bullish_analysts = []
     bearish_analysts = []
     neutral_analysts = []
@@ -416,18 +379,15 @@ def select_primary_debaters(ticker_signals, analysts):
             else:
                 neutral_analysts.append((analyst, confidence))
     
-    # Sort by confidence
     bullish_analysts.sort(key=lambda x: x[1], reverse=True)
     bearish_analysts.sort(key=lambda x: x[1], reverse=True)
     
-    # Select top 2 from each category if available
     primary_debaters = []
     for category in [bullish_analysts, bearish_analysts, neutral_analysts]:
         for analyst, _ in category[:2]:
             if analyst not in primary_debaters:
                 primary_debaters.append(analyst)
     
-    # Ensure we have enough debaters (add more if needed)
     if len(primary_debaters) < 4 and len(analysts) >= 4:
         remaining = [a for a in analysts if a not in primary_debaters]
         primary_debaters.extend(remaining[:4-len(primary_debaters)])
@@ -438,17 +398,14 @@ def generate_questions(ticker, transcript_so_far, analysts, phase, model_name, m
     """Generate probing questions between analysts with better error handling."""
     questions = []
     
-    # Select who asks questions (we want to have at least 3 good questions)
     questioners = random.sample(analysts, min(3, len(analysts)))
     
     for questioner in questioners:
-        # Select who to question (someone other than the questioner)
         eligible_responders = [a for a in analysts if a.name != questioner.name]
         if not eligible_responders:
             continue
         responder = random.choice(eligible_responders)
         
-        # Create a fixed question format without template variables
         question_prompt = """You are an investment analyst participating in a round table discussion.
 
 You are discussing """ + ticker + """.
@@ -464,7 +421,6 @@ Format your response EXACTLY as:
 
 Do not include any JSON formatting or additional text."""
         
-        # Create a simple template with no variables that could cause conflicts
         simple_prompt = ChatPromptTemplate.from_template(question_prompt)
         final_prompt = simple_prompt.invoke({})
         
@@ -484,7 +440,6 @@ Do not include any JSON formatting or additional text."""
             question = question_result.text
             questions.append(question.strip())
             
-            # Generate an answer using a similar simple template approach
             answer_prompt = """You are an investment analyst participating in a round table discussion.
 
 You are discussing """ + ticker + """.
@@ -524,23 +479,19 @@ Do not include any JSON formatting or additional text."""
                 questions.append(default_answer)
                 
         except Exception as e:
-            # Fallback to default question/answer
             print(f"Error generating question/answer, using defaults: {e}")
             default_q = create_default_question().text
             questions.append(default_q)
             questions.append(f"{responder.name}: My analysis of {ticker} is based on careful consideration of the fundamentals and market conditions.")
             
-        # Add a small delay
         time.sleep(0.5)
     
     return questions
 
 def identify_debate_topics(ticker, transcript, model_name, model_provider):
     """Identify key topics for debate from the discussion so far."""
-    # Default topics to fall back on
     default_topics = ["Valuation", "Growth Prospects", "Competitive Position"]
     
-    # Create a simple prompt without template variables
     topic_prompt = """You are an investment analyst moderating a round table discussion about """ + ticker + """.
 
 Based on the transcript, identify the 3 most important topics for deeper debate.
@@ -553,14 +504,12 @@ Example: ["Valuation multiples", "AI market growth", "Competitive threats"]"""
     final_prompt = simple_prompt.invoke({})
     
     try:
-        # Modified approach: Use a string response and parse it separately
         class SimpleTextResponse(TextResponseBase):
             pass
             
         def create_default_topics_text():
             return SimpleTextResponse(text=json.dumps(default_topics))
         
-        # Get response as plain text
         response_result = call_llm(
             prompt=final_prompt,
             model_name=model_name,
@@ -572,38 +521,29 @@ Example: ["Valuation multiples", "AI market growth", "Competitive threats"]"""
         
         response_text = response_result.text
         
-        # Try to parse the response in multiple ways
         try:
-            # First attempt: Try to parse as JSON directly
             parsed_topics = json.loads(response_text)
             if isinstance(parsed_topics, list) and len(parsed_topics) > 0:
                 return parsed_topics[:3]
         except json.JSONDecodeError:
-            # Second attempt: If the text isn't valid JSON, look for patterns
             lines = response_text.strip().split('\n')
             extracted_topics = []
             
             for line in lines:
                 line = line.strip()
-                # Skip empty lines
                 if not line:
                     continue
                     
-                # Try to extract from markdown list format (e.g., "1. Topic")
                 if line[0].isdigit() and '. ' in line:
                     extracted_topics.append(line.split('. ', 1)[1].strip())
-                # Try to extract from bullet points
                 elif line.startswith('- ') or line.startswith('* '):
                     extracted_topics.append(line[2:].strip())
-                # Just use the line if it seems to be a topic
                 elif not line.startswith('[') and not line.startswith('{'):
                     extracted_topics.append(line)
             
             if extracted_topics:
                 return extracted_topics[:3]
                 
-            # Third attempt: If we got a string that looks like a list but isn't valid JSON
-            # Try to manually extract topics
             if '[' in response_text and ']' in response_text:
                 list_content = response_text[response_text.find('[')+1:response_text.rfind(']')]
                 potential_topics = [t.strip().strip('"\'') for t in list_content.split(',')]
@@ -613,33 +553,27 @@ Example: ["Valuation multiples", "AI market growth", "Competitive threats"]"""
     except Exception as e:
         print(f"Error identifying debate topics: {e}")
     
-    # Return default topics if all else fails
     return default_topics
 
 def generate_debate_exchanges(ticker, transcript_so_far, analysts, primary_debaters, model_name, model_provider):
     """Generate deeper debate exchanges between analysts focusing on key disagreements."""
     exchanges = []
     
-    # Extract key topics for debate based on initial positions
     progress.update_status("round_table", ticker, "Identifying key debate topics")
     topics = identify_debate_topics(ticker, transcript_so_far, model_name, model_provider)
     
-    # Add a moderator message to transition to focused debate
     moderator_message = f"Moderator: Now let's dig deeper into some key areas of disagreement. Let's start by discussing {topics[0]}."
     exchanges.append(moderator_message)
     
-    # For each topic, set up a focused exchange between analysts with opposite views
-    for topic_idx, topic in enumerate(topics[:2]):  # Limit to top 2 topics to keep it simpler
+    for topic_idx, topic in enumerate(topics[:2]):
         progress.update_status("round_table", ticker, f"Debating {topic}")
         
         if len(primary_debaters) < 2:
             continue
             
-        # Select two different analysts for the debate
         debater1 = primary_debaters[0]
         debater2 = primary_debaters[1]
         
-        # Generate a simple bullish point
         bullish_prompt = """You are an investment analyst participating in a round table discussion.
 
 You are discussing """ + ticker + """ and the topic of """ + topic + """.
@@ -653,7 +587,6 @@ Format your response EXACTLY as:
 
 Do not include any JSON formatting or additional text."""
         
-        # Create the prompt without variables
         simple_prompt = ChatPromptTemplate.from_template(bullish_prompt)
         final_prompt = simple_prompt.invoke({})
         
@@ -677,7 +610,6 @@ Do not include any JSON formatting or additional text."""
             default_arg = create_default_argument().text
             exchanges.append(default_arg)
         
-        # Generate a bearish counterpoint
         bearish_prompt = """You are an investment analyst participating in a round table discussion.
 
 You are discussing """ + ticker + """ and the topic of """ + topic + """.
@@ -692,7 +624,6 @@ Format your response EXACTLY as:
 
 Do not include any JSON formatting or additional text."""
         
-        # Create the prompt without variables
         simple_prompt = ChatPromptTemplate.from_template(bearish_prompt)
         final_prompt = simple_prompt.invoke({})
         
@@ -722,11 +653,9 @@ def generate_synthesis(ticker, transcript_so_far, analysts, model_name, model_pr
     """Generate synthesis statements where analysts refine their positions."""
     synthesis = []
     
-    # Moderator transition to synthesis phase
     moderator_transition = "Moderator: We've had a thorough debate. Now I'd like each of you to briefly share your final position. Has anyone's view changed based on our discussion?"
     synthesis.append(moderator_transition)
     
-    # Have each analyst provide a refined position (limit to a few to keep it focused)
     for analyst in analysts[:3]:
         synthesis_prompt = """You are an investment analyst participating in a round table discussion.
 
@@ -742,7 +671,6 @@ Format your response EXACTLY as:
 
 Do not include any JSON formatting or additional text."""
         
-        # Create the prompt without variables
         simple_prompt = ChatPromptTemplate.from_template(synthesis_prompt)
         final_prompt = simple_prompt.invoke({})
         
@@ -765,7 +693,6 @@ Do not include any JSON formatting or additional text."""
             default_synthesis = create_default_synthesis().text
             synthesis.append(default_synthesis)
         
-        # Small delay between analysts
         time.sleep(0.5)
     
     return synthesis
@@ -785,7 +712,6 @@ Format your response EXACTLY as:
 
 Do not include any JSON formatting or additional text."""
     
-    # Create the prompt without variables
     simple_prompt = ChatPromptTemplate.from_template(conclusion_prompt)
     final_prompt = simple_prompt.invoke({})
     
@@ -809,7 +735,6 @@ Do not include any JSON formatting or additional text."""
 
 def generate_final_analysis(ticker, transcript, ticker_signals, model_name, model_provider):
     """Generate the final analysis and decision with retry logic for rate limits."""
-    # Create a prompt that clearly includes the transcript and requests raw JSON
     analysis_prompt = "You are an objective investment analyst reviewing this round table discussion transcript:\n\n" + \
         "=== TRANSCRIPT START ===\n" + \
         transcript + "\n" + \
@@ -833,7 +758,6 @@ def generate_final_analysis(ticker, transcript, ticker_signals, model_name, mode
         '}\n\n' + \
         "Use DOUBLE QUOTES for all keys and string values, not single quotes."
     
-    # Define default analysis
     default_analysis = {
         "signal": "neutral",
         "confidence": 50.0,
@@ -844,57 +768,45 @@ def generate_final_analysis(ticker, transcript, ticker_signals, model_name, mode
     }
     
     try:
-        # Skip the ChatPromptTemplate entirely and create a HumanMessage directly
         from langchain_core.messages import HumanMessage, SystemMessage
         import time
         
-        # Create messages directly without template
         system_message = SystemMessage(content="You are an objective investment analyst. Respond with raw JSON.")
         human_message = HumanMessage(content=analysis_prompt)
         
-        # Get the text response directly from the LLM
         from langchain_core.language_models import BaseChatModel
         from llm.models import get_model
         from utils.progress import progress
         
-        # Get the LLM model
         try:
             from llm.models import ModelProvider
             model_provider_enum = ModelProvider(model_provider)
             llm = get_model(model_name, model_provider_enum)
             
-            # Add retry logic with exponential backoff
             max_retries = 5
-            base_delay = 2  # Start with 2 seconds
+            base_delay = 2
             
             for retry_count in range(max_retries):
                 try:
-                    # Call the LLM directly with retry logic
                     progress.update_status("round_table", ticker, f"Generating final analysis (attempt {retry_count+1}/{max_retries})")
                     raw_response = llm.invoke([system_message, human_message])
                     response_text = raw_response.content
                     
-                    # If we got here, the API call was successful
                     break
                 
                 except Exception as api_error:
-                    # Check if it's a rate limit error (429)
                     if "429" in str(api_error) or "RESOURCE_EXHAUSTED" in str(api_error):
                         if retry_count < max_retries - 1:
-                            # Calculate exponential backoff delay
                             delay = base_delay * (2 ** retry_count)
                             print(f"Rate limit exceeded. Retrying in {delay} seconds...")
                             progress.update_status("round_table", ticker, f"Rate limited. Waiting {delay}s before retry {retry_count+2}/{max_retries}")
                             time.sleep(delay)
                             continue
                     
-                    # If it's not a rate limit error or we've exhausted retries, re-raise
                     print(f"Error calling LLM: {api_error}")
-                    # If all retries failed, use a simpler fallback approach
                     print("Using fallback analysis based on signals")
                     return generate_fallback_analysis(ticker_signals)
             
-            # APPROACH 1: Try to extract JSON from markdown code blocks
             import re
             code_block_pattern = r'```(?:json)?\s*([\s\S]*?)\s*```'
             code_block_matches = re.findall(code_block_pattern, response_text)
@@ -903,47 +815,38 @@ def generate_final_analysis(ticker, transcript, ticker_signals, model_name, mode
                 for match in code_block_matches:
                     try:
                         analysis_json = json.loads(match)
-                        # If we successfully parsed JSON, use it
                         break
                     except json.JSONDecodeError:
                         continue
             
-            # APPROACH 2: Try to extract anything that looks like JSON object
             if 'analysis_json' not in locals():
-                # Find anything that looks like a JSON object (starts with { and ends with })
                 json_pattern = r'\{[\s\S]*?\}'
                 json_matches = re.findall(json_pattern, response_text)
                 
                 if json_matches:
                     for match in json_matches:
                         try:
-                            # Replace single quotes with double quotes
                             fixed_match = match.replace("'", '"')
                             analysis_json = json.loads(fixed_match)
-                            # If we successfully parsed JSON, use it
                             break
                         except json.JSONDecodeError:
                             continue
             
-            # APPROACH 3: Manual key-value extraction
             if 'analysis_json' not in locals():
-                # Try to extract key-value pairs manually
                 keys = ["signal", "confidence", "reasoning", "discussion_summary", "consensus_view", "dissenting_opinions"]
                 extracted_values = {}
                 
                 for key in keys:
-                    # Look for patterns like "key": "value" or "key":value
                     key_pattern = r'"' + key + r'"\s*:\s*("([^"]*)"|(\d+(?:\.\d+)?))'
                     key_match = re.search(key_pattern, response_text)
                     
                     if key_match:
-                        if key_match.group(2):  # String value
+                        if key_match.group(2):
                             extracted_values[key] = key_match.group(2)
-                        elif key_match.group(3):  # Numeric value
+                        elif key_match.group(3):
                             extracted_values[key] = float(key_match.group(3))
                 
                 if extracted_values:
-                    # Fill in missing values from default
                     for key in keys:
                         if key not in extracted_values:
                             extracted_values[key] = default_analysis[key]
@@ -952,24 +855,19 @@ def generate_final_analysis(ticker, transcript, ticker_signals, model_name, mode
                 else:
                     analysis_json = default_analysis
             
-            # APPROACH 4: Last resort - use default values
             if 'analysis_json' not in locals():
                 analysis_json = default_analysis
             
-            # Validate the result
             required_keys = ["signal", "confidence", "reasoning", "discussion_summary", 
                            "consensus_view", "dissenting_opinions"]
             
-            # If any key is missing, use the default value for that key
             for key in required_keys:
                 if key not in analysis_json:
                     analysis_json[key] = default_analysis[key]
                     
-            # Validate signal value
             if analysis_json["signal"] not in ["bullish", "bearish", "neutral"]:
                 analysis_json["signal"] = default_analysis["signal"]
                 
-            # Ensure confidence is a number
             try:
                 analysis_json["confidence"] = float(analysis_json["confidence"])
             except:
@@ -987,48 +885,39 @@ def generate_final_analysis(ticker, transcript, ticker_signals, model_name, mode
 
 def generate_fallback_analysis(ticker_signals):
     """Generate an analysis based solely on the signals without using the LLM."""
-    # Count the signals by type
     signal_counts = {"bullish": 0, "bearish": 0, "neutral": 0}
     total_confidence = {"bullish": 0, "bearish": 0, "neutral": 0}
     reasonings = {"bullish": [], "bearish": [], "neutral": []}
     
-    # Gather all the signals data
     for analyst, signal_data in ticker_signals.items():
         signal = signal_data.get("signal", "neutral").lower()
         if signal not in signal_counts:
-            signal = "neutral"  # Default to neutral for any invalid signals
+            signal = "neutral"
         
         signal_counts[signal] += 1
         total_confidence[signal] += signal_data.get("confidence", 50)
         
-        # Collect reasoning if available
         if "reasoning" in signal_data and len(signal_data["reasoning"]) > 10:
             reasonings[signal].append(f"{analyst}: {signal_data['reasoning']}")
     
-    # Determine the overall signal (most common)
     overall_signal = max(signal_counts.items(), key=lambda x: x[1])[0]
     
-    # If there's a tie, use the one with highest average confidence
     tied_signals = [s for s, count in signal_counts.items() if count == signal_counts[overall_signal]]
     if len(tied_signals) > 1:
         overall_signal = max(tied_signals, key=lambda s: total_confidence[s] / max(1, signal_counts[s]))
     
-    # Calculate the overall confidence
     if signal_counts[overall_signal] > 0:
         overall_confidence = total_confidence[overall_signal] / signal_counts[overall_signal]
     else:
         overall_confidence = 50.0
     
-    # Generate a simple reasoning
     if reasonings[overall_signal]:
         overall_reasoning = "Based on multiple analysts: " + reasonings[overall_signal][0]
     else:
         overall_reasoning = f"The majority of analysts ({signal_counts[overall_signal]}) had a {overall_signal} outlook."
     
-    # Generate discussion summary
     discussion_summary = f"The analysis included {sum(signal_counts.values())} perspectives: {signal_counts['bullish']} bullish, {signal_counts['bearish']} bearish, and {signal_counts['neutral']} neutral."
     
-    # Generate consensus view and dissenting opinions
     consensus_view = f"The majority view was {overall_signal} with an average confidence of {overall_confidence:.1f}."
     
     dissenting_signals = [s for s in signal_counts.keys() if s != overall_signal and signal_counts[s] > 0]

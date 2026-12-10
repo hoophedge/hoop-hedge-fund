@@ -47,3 +47,7 @@ Thumbs.db
 #node
 /webui/.next
 /webui/node_modules
+
+# Local virtual environment and Poetry machine settings
+.venv/
+poetry.toml

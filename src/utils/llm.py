@@ -36,20 +36,17 @@ def call_llm(
     model_info = get_model_info(model_name)
     llm = get_model(model_name, model_provider)
     
-    # For non-Deepseek models, we can use structured output
     if not (model_info and model_info.is_deepseek()):
-        llm = llm.with_structured_output(
-            pydantic_model,
-            method="json_mode",
-        )
+        # langchain-anthropic has no "json_mode"; its default (tool calling) is used instead.
+        if str(getattr(model_provider, "value", model_provider)) == "Anthropic":
+            llm = llm.with_structured_output(pydantic_model)
+        else:
+            llm = llm.with_structured_output(pydantic_model, method="json_mode")
     
-    # Call the LLM with retries
     for attempt in range(max_retries):
         try:
-            # Call the LLM
             result = llm.invoke(prompt)
             
-            # For Deepseek, we need to extract and parse the JSON manually
             if model_info and model_info.is_deepseek():
                 parsed_result = extract_json_from_deepseek_response(result.content)
                 if parsed_result:
@@ -63,12 +60,10 @@ def call_llm(
             
             if attempt == max_retries - 1:
                 print(f"Error in LLM call after {max_retries} attempts: {e}")
-                # Use default_factory if provided, otherwise create a basic default
                 if default_factory:
                     return default_factory()
                 return create_default_response(pydantic_model)
 
-    # This should never be reached due to the retry logic above
     return create_default_response(pydantic_model)
 
 def create_default_response(model_class: Type[T]) -> T:
@@ -84,7 +79,6 @@ def create_default_response(model_class: Type[T]) -> T:
         elif hasattr(field.annotation, "__origin__") and field.annotation.__origin__ == dict:
             default_values[field_name] = {}
         else:
-            # For other types (like Literal), try to use the first allowed value
             if hasattr(field.annotation, "__args__"):
                 default_values[field_name] = field.annotation.__args__[0]
             else:
@@ -97,7 +91,7 @@ def extract_json_from_deepseek_response(content: str) -> Optional[dict]:
     try:
         json_start = content.find("```json")
         if json_start != -1:
-            json_text = content[json_start + 7:]  # Skip past ```json
+            json_text = content[json_start + 7:]
             json_end = json_text.find("```")
             if json_end != -1:
                 json_text = json_text[:json_end].strip()
