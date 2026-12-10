@@ -129,3 +129,44 @@ def test_headline_scoring():
     assert score_headline("Stock surges to record after earnings beat") == "positive"
     assert score_headline("Shares plunge on fraud probe") == "negative"
     assert score_headline("Company holds annual meeting") == "neutral"
+
+
+def test_json_is_found_in_a_model_reply():
+    from round_table.engine import extract_json_object
+
+    keys = ["signal", "confidence"]
+    assert extract_json_object('Here you go:\n```json\n{"signal": "bullish", "confidence": 80}\n```', keys) == {"signal": "bullish", "confidence": 80}
+    assert extract_json_object("Sure. {'signal': 'bearish', 'confidence': 40} Done.", keys) == {"signal": "bearish", "confidence": 40}
+    assert extract_json_object('"signal": "neutral", and then "confidence": 55 roughly', keys) == {"signal": "neutral", "confidence": 55.0}
+    assert extract_json_object("I cannot answer.", keys) == {}
+
+
+def test_capital_spending_is_subtracted_from_owner_earnings():
+    from types import SimpleNamespace
+
+    from agents.warren_buffett import calculate_owner_earnings
+
+    latest = SimpleNamespace(net_income=100.0, depreciation_and_amortization=20.0, capital_expenditure=40.0)
+
+    assert calculate_owner_earnings([latest, latest])["owner_earnings"] == 100.0 + 20.0 - 40.0 * 0.75
+
+
+def test_backtest_loop_trades_and_tracks_value(monkeypatch):
+    import backtester
+
+    prices = {"2026-01-05": 10.0, "2026-01-06": 12.0}
+    monkeypatch.setattr(backtester, "get_price_data", lambda ticker, start, end: pd.DataFrame({"close": [prices[end]]}))
+    monkeypatch.setattr(backtester, "print_backtest_results", lambda rows: None)
+
+    def agent(**kwargs):
+        buying = kwargs["end_date"] == "2026-01-05"
+        return {"decisions": {"X": {"action": "buy" if buying else "hold", "quantity": 50}}, "analyst_signals": {"a": {"X": {"signal": "bullish"}}}}
+
+    bt = make_backtester()
+    bt.agent, bt.start_date, bt.end_date = agent, "2026-01-05", "2026-01-06"
+    monkeypatch.setattr(bt, "prefetch_data", lambda: None)
+
+    bt.run_backtest()
+
+    assert bt.portfolio["positions"]["X"]["long"] == 50
+    assert [row["Portfolio Value"] for row in bt.portfolio_values] == [1000.0, 1000.0, 1100.0]

@@ -314,18 +314,9 @@ class Backtester:
         for current_date in dates:
             lookback_start = (current_date - timedelta(days=30)).strftime("%Y-%m-%d")
             current_date_str = current_date.strftime("%Y-%m-%d")
-            previous_date_str = (current_date - timedelta(days=1)).strftime("%Y-%m-%d")
 
-            if lookback_start == current_date_str:
-                continue
-
-            try:
-                current_prices = {
-                    ticker: get_price_data(ticker, previous_date_str, current_date_str).iloc[-1]["close"]
-                    for ticker in self.tickers
-                }
-            except Exception:
-                print(f"Error fetching prices between {previous_date_str} and {current_date_str}")
+            current_prices = self._latest_prices(current_date)
+            if current_prices is None:
                 continue
 
             output = self.agent(
@@ -338,109 +329,105 @@ class Backtester:
                 selected_analysts=self.selected_analysts,
             )
             decisions = output["decisions"]
-            analyst_signals = output["analyst_signals"]
 
             executed_trades = {}
             for ticker in self.tickers:
                 decision = decisions.get(ticker, {"action": "hold", "quantity": 0})
                 action, quantity = decision.get("action", "hold"), decision.get("quantity", 0)
+                executed_trades[ticker] = self.execute_trade(ticker, action, quantity, current_prices[ticker])
 
-                executed_quantity = self.execute_trade(ticker, action, quantity, current_prices[ticker])
-                executed_trades[ticker] = executed_quantity
+            total_value = self._record_portfolio_value(current_date, current_prices)
 
-            total_value = self.calculate_portfolio_value(current_prices)
-
-            long_exposure = sum(
-                self.portfolio["positions"][t]["long"] * current_prices[t]
-                for t in self.tickers
-            )
-            short_exposure = sum(
-                self.portfolio["positions"][t]["short"] * current_prices[t]
-                for t in self.tickers
-            )
-
-            gross_exposure = long_exposure + short_exposure
-            net_exposure = long_exposure - short_exposure
-            long_short_ratio = (
-                long_exposure / short_exposure if short_exposure > 1e-9 else float('inf')
-            )
-
-            self.portfolio_values.append({
-                "Date": current_date,
-                "Portfolio Value": total_value,
-                "Long Exposure": long_exposure,
-                "Short Exposure": short_exposure,
-                "Gross Exposure": gross_exposure,
-                "Net Exposure": net_exposure,
-                "Long/Short Ratio": long_short_ratio
-            })
-
-            date_rows = []
-
-            for ticker in self.tickers:
-                ticker_signals = {}
-                for agent_name, signals in analyst_signals.items():
-                    if ticker in signals:
-                        ticker_signals[agent_name] = signals[ticker]
-
-                bullish_count = len([s for s in ticker_signals.values() if s.get("signal", "").lower() == "bullish"])
-                bearish_count = len([s for s in ticker_signals.values() if s.get("signal", "").lower() == "bearish"])
-                neutral_count = len([s for s in ticker_signals.values() if s.get("signal", "").lower() == "neutral"])
-
-                pos = self.portfolio["positions"][ticker]
-                long_val = pos["long"] * current_prices[ticker]
-                short_val = pos["short"] * current_prices[ticker]
-                net_position_value = long_val - short_val
-
-                action = decisions.get(ticker, {}).get("action", "hold")
-                quantity = executed_trades.get(ticker, 0)
-                
-                date_rows.append(
-                    format_backtest_row(
-                        date=current_date_str,
-                        ticker=ticker,
-                        action=action,
-                        quantity=quantity,
-                        price=current_prices[ticker],
-                        shares_owned=pos["long"] - pos["short"],
-                        position_value=net_position_value,
-                        bullish_count=bullish_count,
-                        bearish_count=bearish_count,
-                        neutral_count=neutral_count,
-                    )
+            table_rows.extend(
+                self._table_rows(
+                    current_date_str, current_prices, decisions, executed_trades,
+                    output["analyst_signals"], total_value, performance_metrics,
                 )
-            portfolio_return = (total_value / self.initial_capital - 1) * 100
-
-            date_rows.append(
-                format_backtest_row(
-                    date=current_date_str,
-                    ticker="",
-                    action="",
-                    quantity=0,
-                    price=0,
-                    shares_owned=0,
-                    position_value=0,
-                    bullish_count=0,
-                    bearish_count=0,
-                    neutral_count=0,
-                    is_summary=True,
-                    total_value=total_value,
-                    return_pct=portfolio_return,
-                    cash_balance=self.portfolio["cash"],
-                    total_position_value=total_value - self.portfolio["cash"],
-                    sharpe_ratio=performance_metrics["sharpe_ratio"],
-                    sortino_ratio=performance_metrics["sortino_ratio"],
-                    max_drawdown=performance_metrics["max_drawdown"],
-                ),
             )
-
-            table_rows.extend(date_rows)
             print_backtest_results(table_rows)
 
             if len(self.portfolio_values) > 3:
                 self._update_performance_metrics(performance_metrics)
 
         return performance_metrics
+
+    def _latest_prices(self, current_date):
+        """Closing price of every ticker on the given day, or None when any is missing."""
+        current_date_str = current_date.strftime("%Y-%m-%d")
+        previous_date_str = (current_date - timedelta(days=1)).strftime("%Y-%m-%d")
+        try:
+            return {
+                ticker: get_price_data(ticker, previous_date_str, current_date_str).iloc[-1]["close"]
+                for ticker in self.tickers
+            }
+        except Exception:
+            print(f"Error fetching prices between {previous_date_str} and {current_date_str}")
+            return None
+
+    def _record_portfolio_value(self, current_date, current_prices):
+        """Append the day's portfolio value and exposure to the history and return the value."""
+        total_value = self.calculate_portfolio_value(current_prices)
+
+        long_exposure = sum(self.portfolio["positions"][t]["long"] * current_prices[t] for t in self.tickers)
+        short_exposure = sum(self.portfolio["positions"][t]["short"] * current_prices[t] for t in self.tickers)
+
+        self.portfolio_values.append({
+            "Date": current_date,
+            "Portfolio Value": total_value,
+            "Long Exposure": long_exposure,
+            "Short Exposure": short_exposure,
+            "Gross Exposure": long_exposure + short_exposure,
+            "Net Exposure": long_exposure - short_exposure,
+            "Long/Short Ratio": long_exposure / short_exposure if short_exposure > 1e-9 else float('inf'),
+        })
+        return total_value
+
+    def _table_rows(self, date_str, current_prices, decisions, executed_trades, analyst_signals, total_value, performance_metrics):
+        """Build the day's printed rows: one per ticker, then a summary row."""
+        date_rows = []
+
+        for ticker in self.tickers:
+            ticker_signals = [signals[ticker].get("signal", "").lower() for signals in analyst_signals.values() if ticker in signals]
+            pos = self.portfolio["positions"][ticker]
+
+            date_rows.append(
+                format_backtest_row(
+                    date=date_str,
+                    ticker=ticker,
+                    action=decisions.get(ticker, {}).get("action", "hold"),
+                    quantity=executed_trades.get(ticker, 0),
+                    price=current_prices[ticker],
+                    shares_owned=pos["long"] - pos["short"],
+                    position_value=(pos["long"] - pos["short"]) * current_prices[ticker],
+                    bullish_count=ticker_signals.count("bullish"),
+                    bearish_count=ticker_signals.count("bearish"),
+                    neutral_count=ticker_signals.count("neutral"),
+                )
+            )
+
+        date_rows.append(
+            format_backtest_row(
+                date=date_str,
+                ticker="",
+                action="",
+                quantity=0,
+                price=0,
+                shares_owned=0,
+                position_value=0,
+                bullish_count=0,
+                bearish_count=0,
+                neutral_count=0,
+                is_summary=True,
+                total_value=total_value,
+                return_pct=(total_value / self.initial_capital - 1) * 100,
+                cash_balance=self.portfolio["cash"],
+                total_position_value=total_value - self.portfolio["cash"],
+                sharpe_ratio=performance_metrics["sharpe_ratio"],
+                sortino_ratio=performance_metrics["sortino_ratio"],
+                max_drawdown=performance_metrics["max_drawdown"],
+            ),
+        )
+        return date_rows
 
     def _update_performance_metrics(self, performance_metrics):
         """Helper method to update performance metrics using daily returns."""

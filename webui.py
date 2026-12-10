@@ -670,113 +670,49 @@ def run_hedge_fund_for_web(tickers, selected_analysts, model_name, start_date=No
     broadcast_log(f"Analyzing tickers: {tickers}", "info")
     broadcast_log(f"Using analysts: {selected_analysts}", "info")
     
-    from src.agents.warren_buffett import warren_buffett_agent
-    from src.agents.bill_ackman import bill_ackman_agent
-    from src.agents.ben_graham import ben_graham_agent
-    from src.agents.charlie_munger import charlie_munger_agent
-    from src.agents.cathie_wood import cathie_wood_agent
-    from src.agents.nancy_pelosi import nancy_pelosi_agent
-    from src.agents.wsb_agent import wsb_agent
-    from src.agents.fundamentals import fundamentals_agent
-    from src.agents.technicals import technical_analyst_agent
-    from src.agents.sentiment import sentiment_agent
-    from src.agents.valuation import valuation_agent
+    from src.utils.analysts import ANALYST_CONFIG
     from src.agents.risk_manager import risk_management_agent
     from src.agents.portfolio_manager import portfolio_management_agent
-    
-    agent_map = {
-        "warren_buffett_agent": warren_buffett_agent,
-        "bill_ackman_agent": bill_ackman_agent,
-        "ben_graham_agent": ben_graham_agent,
-        "charlie_munger_agent": charlie_munger_agent,
-        "cathie_wood_agent": cathie_wood_agent,
-        "nancy_pelosi_agent": nancy_pelosi_agent,
-        "wsb_agent": wsb_agent,
-        "fundamentals_agent": fundamentals_agent,
-        "technical_analyst_agent": technical_analyst_agent,
-        "sentiment_agent": sentiment_agent,
-        "valuation_agent": valuation_agent,
-        "risk_management_agent": risk_management_agent,
-        "portfolio_management_agent": portfolio_management_agent
-    }
-    
+
+    agent_map = {config["agent_func"].__name__: config["agent_func"] for config in ANALYST_CONFIG.values()}
+    agent_map["risk_management_agent"] = risk_management_agent
+    agent_map["portfolio_management_agent"] = portfolio_management_agent
+
+    # Analysts run one at a time, not through the graph in src/main.py, so each result reaches the
+    # browser log as it finishes and one failing analyst does not stop the rest.
+    run_order = [name for name in selected_analysts if name in agent_map]
+    run_order += [name for name in ("risk_management_agent", "portfolio_management_agent") if name not in run_order]
+
     state = initial_state
-    
-    for analyst_name in selected_analysts:
-        if analyst_name in agent_map:
-            broadcast_log(f"Running analyst: {analyst_name}", "info")
-            try:
-                agent_fn = agent_map[analyst_name]
-                result = agent_fn(AgentState(state))
-                
-                if result:
-                    if "messages" in result:
-                        state["messages"] = result["messages"]
-                    if "data" in result:
-                        state["data"] = result["data"]
-                    
-                    if analyst_name in state["data"]["analyst_signals"]:
-                        analyst_output = state["data"]["analyst_signals"][analyst_name]
-                        formatted_name = analyst_name.replace("_agent", "").replace("_", " ").title()
-                        
-                        print(f"\n{Fore.CYAN}{Style.BRIGHT}{'=' * 10}     {formatted_name} Agent     {'=' * 10}{Style.RESET_ALL}")
-                        print(json.dumps(analyst_output, indent=2))
-                        print(f"{Fore.CYAN}{Style.BRIGHT}{'=' * 48}{Style.RESET_ALL}\n")
-                        
-                        broadcast_log(f"===== {formatted_name} Analysis =====", "info")
-                        broadcast_log(json.dumps(analyst_output, indent=2), "info")
-                
-                broadcast_log(f"Completed {analyst_name} analysis", "success")
-            except Exception as e:
-                broadcast_log(f"Error in {analyst_name}: {str(e)}", "error")
-                broadcast_log(traceback.format_exc(), "error")
-    
-    if "risk_management_agent" not in selected_analysts:
+
+    for analyst_name in run_order:
+        formatted_name = analyst_name.replace("_agent", "").replace("_", " ").title()
+        broadcast_log(f"Running analyst: {analyst_name}", "info")
         try:
-            broadcast_log("Running risk management analysis", "info")
-            result = risk_management_agent(AgentState(state))
+            result = agent_map[analyst_name](AgentState(state))
             if result:
                 if "messages" in result:
                     state["messages"] = result["messages"]
                 if "data" in result:
                     state["data"] = result["data"]
-                
-                if "risk_management_agent" in state["data"]["analyst_signals"]:
-                    risk_output = state["data"]["analyst_signals"]["risk_management_agent"]
-                    print(f"\n{Fore.CYAN}{Style.BRIGHT}{'=' * 10}    Risk Management Agent     {'=' * 10}{Style.RESET_ALL}")
-                    print(json.dumps(risk_output, indent=2))
-                    print(f"{Fore.CYAN}{Style.BRIGHT}{'=' * 48}{Style.RESET_ALL}\n")
-                    
-                    broadcast_log("===== Risk Management Analysis =====", "info")
-                    broadcast_log(json.dumps(risk_output, indent=2), "info")
-                
-            broadcast_log("Completed risk management analysis", "success")
+
+            if analyst_name == "portfolio_management_agent":
+                output = state["data"].get("portfolio_decision")
+            else:
+                output = state["data"]["analyst_signals"].get(analyst_name)
+            if output:
+                print(f"\n{Fore.CYAN}{Style.BRIGHT}{'=' * 10}     {formatted_name} Agent     {'=' * 10}{Style.RESET_ALL}")
+                print(json.dumps(output, indent=2))
+                print(f"{Fore.CYAN}{Style.BRIGHT}{'=' * 48}{Style.RESET_ALL}\n")
+
+                broadcast_log(f"===== {formatted_name} Analysis =====", "info")
+                broadcast_log(json.dumps(output, indent=2), "info")
+
+            broadcast_log(f"Completed {analyst_name} analysis", "success")
         except Exception as e:
-            broadcast_log(f"Error in risk management: {str(e)}", "error")
-    
-    if "portfolio_management_agent" not in selected_analysts:
-        try:
-            broadcast_log("Running portfolio management analysis", "info")
-            result = portfolio_management_agent(AgentState(state))
-            if result:
-                if "messages" in result:
-                    state["messages"] = result["messages"]
-                if "data" in result:
-                    state["data"] = result["data"]
-                
-                if "portfolio_decision" in state["data"]:
-                    portfolio_decisions = state["data"]["portfolio_decision"]
-                    print(f"\n{Fore.CYAN}{Style.BRIGHT}{'=' * 10}    Portfolio Management Agent     {'=' * 10}{Style.RESET_ALL}")
-                    print(json.dumps(portfolio_decisions, indent=2))
-                    print(f"{Fore.CYAN}{Style.BRIGHT}{'=' * 48}{Style.RESET_ALL}\n")
-                    
-                    broadcast_log("===== Portfolio Decisions =====", "info")
-                    broadcast_log(json.dumps(portfolio_decisions, indent=2), "info")
-                
-            broadcast_log("Completed portfolio management analysis", "success")
-        except Exception as e:
-            broadcast_log(f"Error in portfolio management: {str(e)}", "error")
-    
+            broadcast_log(f"Error in {analyst_name}: {str(e)}", "error")
+            broadcast_log(traceback.format_exc(), "error")
+
     result = {
         "ticker_analyses": state["data"].get("ticker_analyses", {}),
         "portfolio": state["data"].get("portfolio", portfolio),

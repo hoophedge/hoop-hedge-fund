@@ -769,121 +769,81 @@ def generate_final_analysis(ticker, transcript, ticker_signals, model_name, mode
         "dissenting_opinions": "Various perspectives were presented with different analytical frameworks."
     }
     
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from llm.models import ModelProvider, get_model
+
+    messages = [
+        SystemMessage(content="You are an objective investment analyst. Respond with raw JSON."),
+        HumanMessage(content=analysis_prompt),
+    ]
+
     try:
-        from langchain_core.messages import HumanMessage, SystemMessage
-        import time
-        
-        system_message = SystemMessage(content="You are an objective investment analyst. Respond with raw JSON.")
-        human_message = HumanMessage(content=analysis_prompt)
-        
-        from langchain_core.language_models import BaseChatModel
-        from llm.models import get_model
-        from utils.progress import progress
-        
-        try:
-            from llm.models import ModelProvider
-            model_provider_enum = ModelProvider(model_provider)
-            llm = get_model(model_name, model_provider_enum)
-            
-            max_retries = 5
-            base_delay = 2
-            
-            for retry_count in range(max_retries):
-                try:
-                    progress.update_status("round_table", ticker, f"Generating final analysis (attempt {retry_count+1}/{max_retries})")
-                    raw_response = llm.invoke([system_message, human_message])
-                    response_text = raw_response.content
-                    
-                    break
-                
-                except Exception as api_error:
-                    if "429" in str(api_error) or "RESOURCE_EXHAUSTED" in str(api_error):
-                        if retry_count < max_retries - 1:
-                            delay = base_delay * (2 ** retry_count)
-                            print(f"Rate limit exceeded. Retrying in {delay} seconds...")
-                            progress.update_status("round_table", ticker, f"Rate limited. Waiting {delay}s before retry {retry_count+2}/{max_retries}")
-                            time.sleep(delay)
-                            continue
-                    
-                    print(f"Error calling LLM: {api_error}")
-                    print("Using fallback analysis based on signals")
-                    return generate_fallback_analysis(ticker_signals)
-            
-            import re
-            code_block_pattern = r'```(?:json)?\s*([\s\S]*?)\s*```'
-            code_block_matches = re.findall(code_block_pattern, response_text)
-            
-            if code_block_matches:
-                for match in code_block_matches:
-                    try:
-                        analysis_json = json.loads(match)
-                        break
-                    except json.JSONDecodeError:
-                        continue
-            
-            if 'analysis_json' not in locals():
-                json_pattern = r'\{[\s\S]*?\}'
-                json_matches = re.findall(json_pattern, response_text)
-                
-                if json_matches:
-                    for match in json_matches:
-                        try:
-                            fixed_match = match.replace("'", '"')
-                            analysis_json = json.loads(fixed_match)
-                            break
-                        except json.JSONDecodeError:
-                            continue
-            
-            if 'analysis_json' not in locals():
-                keys = ["signal", "confidence", "reasoning", "discussion_summary", "consensus_view", "dissenting_opinions"]
-                extracted_values = {}
-                
-                for key in keys:
-                    key_pattern = r'"' + key + r'"\s*:\s*("([^"]*)"|(\d+(?:\.\d+)?))'
-                    key_match = re.search(key_pattern, response_text)
-                    
-                    if key_match:
-                        if key_match.group(2):
-                            extracted_values[key] = key_match.group(2)
-                        elif key_match.group(3):
-                            extracted_values[key] = float(key_match.group(3))
-                
-                if extracted_values:
-                    for key in keys:
-                        if key not in extracted_values:
-                            extracted_values[key] = default_analysis[key]
-                    
-                    analysis_json = extracted_values
-                else:
-                    analysis_json = default_analysis
-            
-            if 'analysis_json' not in locals():
-                analysis_json = default_analysis
-            
-            required_keys = ["signal", "confidence", "reasoning", "discussion_summary", 
-                           "consensus_view", "dissenting_opinions"]
-            
-            for key in required_keys:
-                if key not in analysis_json:
-                    analysis_json[key] = default_analysis[key]
-                    
-            if analysis_json["signal"] not in ["bullish", "bearish", "neutral"]:
-                analysis_json["signal"] = default_analysis["signal"]
-                
-            try:
-                analysis_json["confidence"] = float(analysis_json["confidence"])
-            except:
-                analysis_json["confidence"] = default_analysis["confidence"]
-            
-            return analysis_json
-        
-        except Exception as e:
-            print(f"Error in generate_final_analysis: {e}")
-            return generate_fallback_analysis(ticker_signals)
-            
+        llm = get_model(model_name, ModelProvider(model_provider))
+        response_text = invoke_with_backoff(
+            llm,
+            messages,
+            on_status=lambda status: progress.update_status("round_table", ticker, status),
+        )
     except Exception as e:
-        print(f"Unexpected error: {e}")
-        return default_analysis
+        print(f"Error calling LLM: {e}")
+        print("Using fallback analysis based on signals")
+        return generate_fallback_analysis(ticker_signals)
+
+    analysis_json = {**default_analysis, **extract_json_object(response_text, list(default_analysis))}
+
+    if analysis_json["signal"] not in ["bullish", "bearish", "neutral"]:
+        analysis_json["signal"] = default_analysis["signal"]
+
+    try:
+        analysis_json["confidence"] = float(analysis_json["confidence"])
+    except (TypeError, ValueError):
+        analysis_json["confidence"] = default_analysis["confidence"]
+
+    return analysis_json
+
+
+MAX_LLM_RETRIES = 5
+RETRY_BASE_DELAY_SECONDS = 2
+
+
+def invoke_with_backoff(llm, messages, on_status=lambda status: None) -> str:
+    """Call the model and return its text, waiting and retrying when the provider rate-limits."""
+    for attempt in range(MAX_LLM_RETRIES):
+        on_status(f"Generating final analysis (attempt {attempt + 1}/{MAX_LLM_RETRIES})")
+        try:
+            return llm.invoke(messages).content
+        except Exception as error:
+            rate_limited = "429" in str(error) or "RESOURCE_EXHAUSTED" in str(error)
+            if not rate_limited or attempt == MAX_LLM_RETRIES - 1:
+                raise
+            delay = RETRY_BASE_DELAY_SECONDS * (2 ** attempt)
+            on_status(f"Rate limited. Waiting {delay}s before retry {attempt + 2}/{MAX_LLM_RETRIES}")
+            time.sleep(delay)
+
+
+def extract_json_object(text: str, keys: list[str]) -> dict:
+    """Find a JSON object in a model reply. Returns {} when none can be read.
+
+    Tries, in order: a fenced code block, any {...} span (single quotes tolerated), then the
+    individual "key": value pairs for the keys given.
+    """
+    candidates = re.findall(r'```(?:json)?\s*([\s\S]*?)\s*```', text)
+    candidates += [match.replace("'", '"') for match in re.findall(r'\{[\s\S]*?\}', text)]
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+
+    found = {}
+    for key in keys:
+        match = re.search(r'"' + key + r'"\s*:\s*("([^"]*)"|(\d+(?:\.\d+)?))', text)
+        if match:
+            found[key] = match.group(2) if match.group(2) else float(match.group(3))
+    return found
+
 
 def generate_fallback_analysis(ticker_signals):
     """Generate an analysis based solely on the signals without using the LLM."""
