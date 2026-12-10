@@ -174,13 +174,12 @@ def get_financial_metrics(
         sorted_dates = sorted(all_dates, reverse=True)
         
         financial_metrics = []
+        sorted_dates = [d for d in sorted_dates if d.strftime('%Y-%m-%d') <= end_date]
         for i, date in enumerate(sorted_dates):
             if i >= limit:
                 break
                 
             report_date = date.strftime('%Y-%m-%d')
-            if report_date > end_date:
-                continue
                 
             try:
                 market_cap = info.get('marketCap')
@@ -201,8 +200,10 @@ def get_financial_metrics(
                 capital_expenditure = get_value_from_df(cash_flow, 'Capital Expenditure', date)
                 free_cash_flow = operating_cash_flow + capital_expenditure if operating_cash_flow and capital_expenditure else None
                 
-                gross_margin = get_value_from_df(financial_data, 'Gross Profit', date) / total_revenue if total_revenue else None
-                operating_margin = get_value_from_df(financial_data, 'Operating Income', date) / total_revenue if total_revenue else None
+                gross_profit = get_value_from_df(financial_data, 'Gross Profit', date)
+                gross_margin = gross_profit / total_revenue if gross_profit is not None and total_revenue else None
+                operating_income = get_value_from_df(financial_data, 'Operating Income', date)
+                operating_margin = operating_income / total_revenue if operating_income is not None and total_revenue else None
                 net_margin = net_income / total_revenue if net_income and total_revenue else None
                 
                 return_on_equity = net_income / total_equity if net_income and total_equity else None
@@ -248,7 +249,7 @@ def get_financial_metrics(
                     enterprise_value_to_ebitda_ratio=info.get('enterpriseToEbitda'),
                     enterprise_value_to_revenue_ratio=enterprise_value / total_revenue if enterprise_value and total_revenue else None,
                     free_cash_flow_yield=free_cash_flow / market_cap if free_cash_flow and market_cap else None,
-                    peg_ratio=info.get('pegRatio'),
+                    peg_ratio=info.get('trailingPegRatio'),
                     gross_margin=gross_margin,
                     operating_margin=operating_margin,
                     net_margin=net_margin,
@@ -432,13 +433,12 @@ def search_line_items(
         sorted_dates = sorted(all_dates, reverse=True)
         
         result_items = []
+        sorted_dates = [d for d in sorted_dates if d.strftime('%Y-%m-%d') <= end_date]
         for i, date in enumerate(sorted_dates):
             if i >= limit:
                 break
                 
             report_date = date.strftime('%Y-%m-%d')
-            if report_date > end_date:
-                continue
                 
             line_item_data = {
                 "ticker": ticker,
@@ -748,15 +748,17 @@ def get_company_news(
         
         news_items = []
         for news in news_data:
-            timestamp = news.get('providerPublishTime', 0)
-            news_date = datetime.fromtimestamp(timestamp)
+            news = news.get('content') or {}
+            if not news.get('pubDate'):
+                continue
+            news_date = datetime.strptime(news['pubDate'][:10], '%Y-%m-%d')
             date_str = news_date.strftime('%Y-%m-%d')
             
             if news_date < start_dt or news_date > end_dt:
                 continue
                 
-            publisher = news.get('publisher', '')
-            author = news.get('publisher', '')
+            publisher = (news.get('provider') or {}).get('displayName', '')
+            author = publisher
             
             sentiment = "neutral"
             
@@ -766,7 +768,7 @@ def get_company_news(
                 author=author,
                 source=publisher,
                 date=date_str,
-                url=news.get('link', ''),
+                url=(news.get('canonicalUrl') or {}).get('url', ''),
                 sentiment=sentiment
             )
             

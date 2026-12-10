@@ -34,9 +34,10 @@ def risk_management_agent(state: AgentState):
         current_price = prices_df["close"].iloc[-1]
         current_prices[ticker] = current_price
 
-        current_position_value = portfolio.get("cost_basis", {}).get(ticker, 0)
+        positions = portfolio.get("positions", {})
+        current_position_value = positions.get(ticker, {}).get("long", 0) * current_price
 
-        total_portfolio_value = portfolio.get("cash", 0) + sum(portfolio.get("cost_basis", {}).get(t, 0) for t in portfolio.get("cost_basis", {}))
+        total_portfolio_value = portfolio.get("cash", 0) + sum(p.get("long", 0) * p.get("long_cost_basis", 0.0) for p in positions.values())
 
         position_limit = total_portfolio_value * 0.20
 

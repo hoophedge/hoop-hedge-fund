@@ -455,11 +455,13 @@ def calculate_hurst_exponent(price_series: pd.Series, max_lag: int = 20) -> floa
     Returns:
         float: Hurst exponent
     """
+    prices = np.asarray(price_series, dtype=float)
     lags = range(2, max_lag)
-    tau = [max(1e-8, np.sqrt(np.std(np.subtract(price_series[lag:], price_series[:-lag])))) for lag in lags]
+    tau = [max(1e-8, np.sqrt(np.std(prices[lag:] - prices[:-lag]))) for lag in lags]
 
     try:
         reg = np.polyfit(np.log(lags), np.log(tau), 1)
-        return reg[0]
+        # tau is the square root of the spread, so the fitted slope is half the Hurst exponent.
+        return reg[0] * 2.0
     except (ValueError, RuntimeWarning):
         return 0.5

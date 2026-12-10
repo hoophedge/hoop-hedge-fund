@@ -80,6 +80,10 @@ export default function Backtest() {
         Backtest
       </Typography>
       
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        This page shows built-in sample data. It is not connected to the API yet, so the result does not reflect your inputs.
+      </Alert>
+      
       {!results ? (
         <Card>
           <CardContent>

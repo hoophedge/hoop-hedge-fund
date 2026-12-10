@@ -83,6 +83,9 @@ def valuation_agent(state: AgentState):
 
         progress.update_status("valuation_agent", ticker, "Comparing to market value")
         market_cap = get_market_cap(ticker=ticker, end_date=end_date)
+        if not market_cap:
+            progress.update_status("valuation_agent", ticker, "Failed: No market cap found")
+            continue
 
         dcf_gap = (dcf_value - market_cap) / market_cap
         owner_earnings_gap = (owner_earnings_value - market_cap) / market_cap
@@ -106,7 +109,7 @@ def valuation_agent(state: AgentState):
             "details": f"Owner Earnings Value: ${owner_earnings_value:,.2f}, Market Cap: ${market_cap:,.2f}, Gap: {owner_earnings_gap:.1%}",
         }
 
-        confidence = round(abs(valuation_gap), 2) * 100
+        confidence = min(round(abs(valuation_gap), 2) * 100, 100)
         valuation_analysis[ticker] = {
             "signal": signal,
             "confidence": confidence,
@@ -180,7 +183,8 @@ def calculate_owner_earnings_value(
         future_values.append(discounted_value)
 
     terminal_growth = min(growth_rate, 0.03)
-    terminal_value = (future_values[-1] * (1 + terminal_growth)) / (required_return - terminal_growth)
+    final_year_earnings = owner_earnings * (1 + growth_rate) ** num_years
+    terminal_value = (final_year_earnings * (1 + terminal_growth)) / (required_return - terminal_growth)
     terminal_value_discounted = terminal_value / (1 + required_return) ** num_years
 
     intrinsic_value = sum(future_values) + terminal_value_discounted

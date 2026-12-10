@@ -143,7 +143,7 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
         return
 
     app = Flask(__name__)
-    CORS(app, resources={r"/*": {"origins": "*"}})
+    CORS(app, resources={r"/*": {"origins": ["http://localhost:3000", "http://127.0.0.1:3000"]}})
     sock = Sock(app)
 
     console_queue = queue.Queue()
@@ -222,35 +222,7 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
                 print(traceback.format_exc())
                 broadcast_log(f"Error in real analysis: {str(e)}", "error")
                 broadcast_log(traceback.format_exc(), "error")
-                
-                result = {
-                    "ticker_analyses": {},
-                    "portfolio": {"cash": data.get('initialCash', 100000), "positions": {}}
-                }
-                
-                for ticker in ticker_list:
-                    print(f"Processing ticker: {ticker}")
-                    result["ticker_analyses"][ticker] = {
-                        "signals": {},
-                        "reasoning": {}
-                    }
-                    
-                    for analyst in selected_analysts:
-                        print(f"Running {analyst} analysis on {ticker}")
-                        
-                        import random
-                        signal = random.choice(['bullish', 'bearish', 'neutral'])
-                        confidence = random.randint(60, 95)
-                        
-                        result["ticker_analyses"][ticker]["signals"][analyst] = signal
-                        result["ticker_analyses"][ticker]["signals"][f"{analyst}_confidence"] = confidence
-                        result["ticker_analyses"][ticker]["reasoning"][analyst] = f"This is a detailed analysis of {ticker} by {analyst}."
-                    
-                    result["ticker_analyses"][ticker]["signals"]["overall"] = "neutral"
-                    result["ticker_analyses"][ticker]["signals"]["confidence"] = 70
-                
-                print("Analysis completed with fallback data")
-                return jsonify(result)
+                return jsonify({"error": str(e)}), 500
         
         except Exception as e:
             print(f"API error: {str(e)}")
@@ -308,7 +280,7 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             })
             
         except Exception as e:
-            return jsonify({"error": str(e), "traceback": traceback.format_exc()}), 500
+            return jsonify({"error": str(e)}), 500
 
     @app.route('/api/round-table', methods=['POST'])
     def run_round_table():
@@ -339,7 +311,7 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             return jsonify(result)
             
         except Exception as e:
-            return jsonify({"error": str(e), "traceback": traceback.format_exc()}), 500
+            return jsonify({"error": str(e)}), 500
 
     @app.route('/api/env', methods=['GET'])
     def get_env_vars():
@@ -369,7 +341,7 @@ def start_api_server(host=DEFAULT_HOST, port=API_PORT):
             print(f"WebSocket client disconnected. Remaining clients: {len(websocket_clients)}")
 
     print(f"Starting API server at http://{host}:{port}")
-    app.run(host=host, port=port, debug=True, use_reloader=False)
+    app.run(host=host, port=port, debug=False, use_reloader=False)
 
 def check_node_installed():
     """Check if Node.js and npm are installed."""
