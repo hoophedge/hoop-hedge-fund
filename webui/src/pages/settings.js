@@ -7,7 +7,7 @@ export default function Settings() {
   const [anthropicKey, setAnthropicKey] = useState('');
   const [groqKey, setGroqKey] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
-  const [defaultModel, setDefaultModel] = useState('gpt-4o');
+  const [defaultModel, setDefaultModel] = useState('gpt-6-sol');
   const [saveHistory, setSaveHistory] = useState(true);
   const [backtestDefaults, setBacktestDefaults] = useState({
     initialCapital: 100000,
@@ -30,7 +30,7 @@ export default function Settings() {
     setAnthropicKey('');
     setGroqKey('');
     setGeminiKey('');
-    setDefaultModel('gpt-4o');
+    setDefaultModel('gpt-6-sol');
     setSaveHistory(true);
     setBacktestDefaults({
       initialCapital: 100000,
@@ -108,13 +108,13 @@ export default function Settings() {
                   label="Default LLM Model"
                   onChange={(e) => setDefaultModel(e.target.value)}
                 >
-                  <MenuItem value="gpt-4o">[openai] gpt-4o</MenuItem>
-                  <MenuItem value="gpt-4o-mini">[openai] gpt-4o-mini</MenuItem>
-                  <MenuItem value="claude-3-5-sonnet-latest">[anthropic] claude-3.5-sonnet</MenuItem>
-                  <MenuItem value="claude-3-7-sonnet-latest">[anthropic] claude-3.7-sonnet</MenuItem>
-                  <MenuItem value="deepseek-r1-distill-llama-70b">[groq] deepseek-r1 70b</MenuItem>
-                  <MenuItem value="llama-3.3-70b-versatile">[groq] llama-3.3 70b</MenuItem>
-                  <MenuItem value="gemini-2.0-flash">[gemini] gemini-2.0-flash</MenuItem>
+                  <MenuItem value="gpt-6-sol">[openai] gpt-6-sol</MenuItem>
+                  <MenuItem value="gpt-6-astra">[openai] gpt-6-astra</MenuItem>
+                  <MenuItem value="claude-haiku-5-5">[anthropic] claude-haiku-5.5</MenuItem>
+                  <MenuItem value="claude-sonnet-5-5">[anthropic] claude-sonnet-5.5</MenuItem>
+                  <MenuItem value="claude-opus-5-5">[anthropic] claude-opus-5.5</MenuItem>
+                  <MenuItem value="openai/gpt-oss-120b">[groq] gpt-oss 120b</MenuItem>
+                  <MenuItem value="gemini-3.8-flash">[gemini] gemini-3.8-flash</MenuItem>
                 </Select>
               </FormControl>
             </CardContent>

@@ -28,7 +28,6 @@ from tabulate import tabulate
 from utils.visualize import save_graph_as_png
 import json
 
-# Load environment variables from .env file
 load_dotenv()
 
 init(autoreset=True)
@@ -44,7 +43,6 @@ def parse_hedge_fund_response(response):
         return None
 
 
-##### Run the Hedge Fund #####
 def run_hedge_fund(
     tickers: list[str],
     start_date: str,
@@ -52,23 +50,19 @@ def run_hedge_fund(
     portfolio: dict,
     show_reasoning: bool = False,
     selected_analysts: list[str] = [],
-    model_name: str = "gpt-4o",
+    model_name: str = "gpt-6-sol",
     model_provider: str = "OpenAI",
     is_crypto: bool = False,
 ):
-    # Start progress tracking
     progress.start()
 
     try:
-        # Create a new workflow with the specified analysts
         workflow = create_workflow(selected_analysts)
         
-        # Print the selected analysts for debugging
         print(f"\n{Fore.CYAN}Selected analysts for workflow: {selected_analysts}{Style.RESET_ALL}\n")
         
         app = workflow.compile()
 
-        # Create the initial state
         initial_state = {
             "messages": [],
             "data": {
@@ -87,18 +81,13 @@ def run_hedge_fund(
             },
         }
 
-        # Run the workflow
         result = app.invoke(initial_state)
         
-        # Stop progress tracking
         progress.stop()
 
-        # Extract the portfolio decisions
         if "portfolio_decision" in result["data"]:
             portfolio_decision = result["data"]["portfolio_decision"]
         else:
-            # Handle the case where portfolio_decision might be missing
-            # Look for it in portfolio_management_agent output in messages
             for message in reversed(result["messages"]):
                 if hasattr(message, "name") and message.name == "portfolio_management_agent":
                     try:
@@ -110,7 +99,6 @@ def run_hedge_fund(
                 portfolio_decision = {}
                 print(f"{Fore.RED}Warning: Could not find portfolio decisions in output{Style.RESET_ALL}")
         
-        # Return result with analyst signals for further processing
         return {
             "decisions": portfolio_decision,
             "analyst_signals": result["data"]["analyst_signals"],
@@ -133,17 +121,14 @@ def create_workflow(selected_analysts=None):
     workflow = StateGraph(AgentState)
     workflow.add_node("start_node", start)
 
-    # Get analyst nodes from the configuration
     analyst_nodes = get_analyst_nodes()
     
     print(f"\n{Fore.YELLOW}Creating workflow with analysts: {selected_analysts}{Style.RESET_ALL}")
     
-    # Default to all analysts if none selected
     if selected_analysts is None:
         selected_analysts = list(analyst_nodes.keys())
         print(f"{Fore.RED}No analysts specified, defaulting to all: {selected_analysts}{Style.RESET_ALL}")
     
-    # Add all selected analyst nodes
     for analyst_key in selected_analysts:
         if analyst_key in analyst_nodes:
             node_name, node_func = analyst_nodes[analyst_key]
@@ -152,17 +137,14 @@ def create_workflow(selected_analysts=None):
         else:
             print(f"{Fore.RED}Warning: Analyst {analyst_key} not found in configuration{Style.RESET_ALL}")
     
-    # Always add risk and portfolio management
     workflow.add_node("risk_management_agent", risk_management_agent)
     workflow.add_node("portfolio_management_agent", portfolio_management_agent)
     
-    # Connect all analysts to risk management
     for analyst_key in selected_analysts:
         if analyst_key in analyst_nodes:
             node_name = analyst_nodes[analyst_key][0]
             workflow.add_edge(node_name, "risk_management_agent")
     
-    # Connect risk management to portfolio management
     workflow.add_edge("risk_management_agent", "portfolio_management_agent")
     workflow.add_edge("portfolio_management_agent", END)
 
@@ -175,16 +157,14 @@ def run_all_analysts_with_round_table(tickers, start_date, end_date, portfolio, 
     Run all available analysts and then conduct a round table discussion without user selection.
     This is a simplified workflow for when the user specifies the --round-table flag.
     """
-    # Get all available analyst keys (except master which we're removing)
     analyst_nodes = get_analyst_nodes()
     all_analysts = [key for key in analyst_nodes.keys() if key != "master"]
     
     print(f"\n{Fore.YELLOW}Running all analysts for Round Table discussion:{Style.RESET_ALL}")
     for analyst in all_analysts:
         print(f"  {analyst_nodes[analyst][0].replace('_agent', '').replace('_', ' ').title()}")
-    print("")  # Empty line for spacing
+    print("")
     
-    # Run the regular hedge fund with all analysts
     result = run_hedge_fund(
         tickers=tickers,
         start_date=start_date,
@@ -197,7 +177,6 @@ def run_all_analysts_with_round_table(tickers, start_date, end_date, portfolio, 
         is_crypto=is_crypto,
     )
     
-    # Run the round table discussion
     from round_table import run_round_table
     round_table_results = run_round_table(
         data={
@@ -209,7 +188,6 @@ def run_all_analysts_with_round_table(tickers, start_date, end_date, portfolio, 
         show_reasoning=show_reasoning
     )
     
-    # Add the round table results to the analyst signals
     result["analyst_signals"]["round_table"] = round_table_results
     
     return result
@@ -253,15 +231,12 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    # Parse tickers from comma-separated string
     tickers = [ticker.strip() for ticker in args.tickers.split(",")]
     
-    # If crypto mode is enabled, append USD suffix to tickers if not already present
     if args.crypto:
         tickers = [ticker if ("-USD" in ticker.upper() or "/USD" in ticker.upper()) 
                   else f"{ticker}-USD" for ticker in tickers]
 
-    # Select LLM model
     model_choice = questionary.select(
         "Select your LLM model:",
         choices=[questionary.Choice(display, value=value) for display, value, _ in LLM_ORDER],
@@ -285,7 +260,6 @@ if __name__ == "__main__":
             model_provider = "Unknown"
             print(f"\nSelected model: {Fore.GREEN + Style.BRIGHT}{model_choice}{Style.RESET_ALL}\n")
 
-    # Validate dates if provided
     if args.start_date:
         try:
             datetime.strptime(args.start_date, "%Y-%m-%d")
@@ -298,38 +272,33 @@ if __name__ == "__main__":
         except ValueError:
             raise ValueError("End date must be in YYYY-MM-DD format")
 
-    # Set the start and end dates
     end_date = args.end_date or datetime.now().strftime("%Y-%m-%d")
     if not args.start_date:
-        # Calculate 3 months before end_date
         end_date_obj = datetime.strptime(end_date, "%Y-%m-%d")
         start_date = (end_date_obj - relativedelta(months=3)).strftime("%Y-%m-%d")
     else:
         start_date = args.start_date
 
-    # Initialize portfolio with cash amount and stock positions
     portfolio = {
-        "cash": args.initial_cash,  # Initial cash amount
-        "margin_requirement": args.margin_requirement,  # Initial margin requirement
+        "cash": args.initial_cash,
+        "margin_requirement": args.margin_requirement,
         "positions": {
             ticker: {
-                "long": 0,  # Number of shares held long
-                "short": 0,  # Number of shares held short
-                "long_cost_basis": 0.0,  # Average cost basis for long positions
-                "short_cost_basis": 0.0,  # Average price at which shares were sold short
+                "long": 0,
+                "short": 0,
+                "long_cost_basis": 0.0,
+                "short_cost_basis": 0.0,
             } for ticker in tickers
         },
         "realized_gains": {
             ticker: {
-                "long": 0.0,  # Realized gains from long positions
-                "short": 0.0,  # Realized gains from short positions
+                "long": 0.0,
+                "short": 0.0,
             } for ticker in tickers
         }
     }
 
-    # Bypass analyst selection when round table is specified
     if args.round_table:
-        # Run all analysts and round table without requiring user selection
         result = run_all_analysts_with_round_table(
             tickers=tickers,
             start_date=start_date,
@@ -342,7 +311,6 @@ if __name__ == "__main__":
         )
         print_trading_output(result)
     else:
-        # Regular flow - prompt user to select analysts
         selected_analysts = None
         choices = questionary.checkbox(
             "Select your AI analysts.",
@@ -366,7 +334,6 @@ if __name__ == "__main__":
             selected_analysts = choices
             print(f"\nSelected analysts: {', '.join(Fore.GREEN + choice.title().replace('_', ' ') + Style.RESET_ALL for choice in choices)}\n")
 
-        # Create workflow for visualization if requested
         if args.show_agent_graph:
             workflow = create_workflow(selected_analysts)
             app = workflow.compile()
@@ -377,7 +344,6 @@ if __name__ == "__main__":
             file_path += "graph.png"
             save_graph_as_png(app, file_path)
 
-        # Run the hedge fund with is_crypto flag
         result = run_hedge_fund(
             tickers=tickers,
             start_date=start_date,

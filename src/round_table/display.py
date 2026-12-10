@@ -4,7 +4,6 @@ def print_readable_conversation(transcript: str):
     """Format and print the conversation in a more readable way with color coding."""
     lines = transcript.split('\n')
     
-    # Define colors for different analysts
     analyst_colors = {
         "Warren Buffett": Fore.GREEN,
         "Charlie Munger": Fore.GREEN + Style.BRIGHT,
@@ -27,20 +26,16 @@ def print_readable_conversation(transcript: str):
         if not line:
             continue
             
-        # Check if this line starts a new speaker
         for analyst in analyst_colors:
             if line.startswith(f"{analyst}:") or line.startswith(f"**{analyst}:**"):
                 current_analyst = analyst
-                # Format: Analyst name in color, then the message
                 name_end = line.find(':') + 1
                 print(f"{analyst_colors[analyst]}{line[:name_end]}{Style.RESET_ALL}{line[name_end:]}")
                 break
         else:
-            # Continuation of previous speaker or general text
             if current_analyst and not any(marker in line for marker in ['===', '---', '***']):
                 print(f"  {line}")
             else:
-                # Section headers or other formatting
                 print(f"{Fore.WHITE}{Style.BRIGHT}{line}{Style.RESET_ALL}")
 
 

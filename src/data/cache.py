@@ -13,10 +13,8 @@ class Cache:
         if not existing:
             return new_data
         
-        # Create a set of existing keys for O(1) lookup
         existing_keys = {item[key_field] for item in existing}
         
-        # Only add items that don't exist yet
         merged = existing.copy()
         merged.extend([item for item in new_data if item[key_field] not in existing_keys])
         return merged
@@ -66,7 +64,7 @@ class Cache:
         self._insider_trades_cache[ticker] = self._merge_data(
             self._insider_trades_cache.get(ticker),
             data,
-            key_field="filing_date"  # Could also use transaction_date if preferred
+            key_field="filing_date"
         )
 
     def get_company_news(self, ticker: str) -> list[dict[str, any]] | None:
@@ -82,7 +80,6 @@ class Cache:
         )
 
 
-# Global cache instance
 _cache = Cache()
 
 

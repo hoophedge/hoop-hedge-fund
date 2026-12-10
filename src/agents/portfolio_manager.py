@@ -20,18 +20,15 @@ class PortfolioManagerOutput(BaseModel):
     decisions: dict[str, PortfolioDecision] = Field(description="Dictionary of ticker to trading decisions")
 
 
-##### Portfolio Management Agent #####
 def portfolio_management_agent(state: AgentState):
     """Makes final trading decisions and generates orders for multiple tickers"""
 
-    # Get the portfolio and analyst signals
     portfolio = state["data"]["portfolio"]
     analyst_signals = state["data"]["analyst_signals"]
     tickers = state["data"]["tickers"]
 
     progress.update_status("portfolio_management_agent", None, "Analyzing signals")
 
-    # Get position limits, current prices, and signals for every ticker
     position_limits = {}
     current_prices = {}
     max_shares = {}
@@ -39,18 +36,15 @@ def portfolio_management_agent(state: AgentState):
     for ticker in tickers:
         progress.update_status("portfolio_management_agent", ticker, "Processing analyst signals")
 
-        # Get position limits and current prices for the ticker
         risk_data = analyst_signals.get("risk_management_agent", {}).get(ticker, {})
         position_limits[ticker] = risk_data.get("remaining_position_limit", 0)
         current_prices[ticker] = risk_data.get("current_price", 0)
 
-        # Calculate maximum shares allowed based on position limit and price
         if current_prices[ticker] > 0:
             max_shares[ticker] = int(position_limits[ticker] / current_prices[ticker])
         else:
             max_shares[ticker] = 0
 
-        # Get signals for the ticker
         ticker_signals = {}
         for agent, signals in analyst_signals.items():
             if agent != "risk_management_agent" and ticker in signals:
@@ -59,7 +53,6 @@ def portfolio_management_agent(state: AgentState):
 
     progress.update_status("portfolio_management_agent", None, "Making trading decisions")
 
-    # Generate the trading decision
     result = generate_trading_decision(
         tickers=tickers,
         signals_by_ticker=signals_by_ticker,
@@ -70,19 +63,15 @@ def portfolio_management_agent(state: AgentState):
         model_provider=state["metadata"]["model_provider"],
     )
 
-    # Convert Pydantic models to dictionaries before storing
     decisions_dict = {ticker: decision.model_dump() for ticker, decision in result.decisions.items()}
     
-    # Store the decisions in the state data as dictionaries
     state["data"]["portfolio_decision"] = decisions_dict
 
-    # Create the portfolio management message
     message = HumanMessage(
         content=json.dumps(decisions_dict),
         name="portfolio_management_agent",
     )
 
-    # Print the decision if the flag is set
     if state["metadata"]["show_reasoning"]:
         show_agent_reasoning(decisions_dict, "Portfolio Management Agent")
 
@@ -104,7 +93,6 @@ def generate_trading_decision(
     model_provider: str,
 ) -> PortfolioManagerOutput:
     """Attempts to get a decision from the LLM with retry logic"""
-    # Create the prompt template
     template = ChatPromptTemplate.from_messages(
         [
             (
@@ -181,7 +169,6 @@ def generate_trading_decision(
         ]
     )
 
-    # Generate the prompt
     prompt = template.invoke(
         {
             "signals_by_ticker": json.dumps(signals_by_ticker, indent=2),
@@ -193,7 +180,6 @@ def generate_trading_decision(
         }
     )
 
-    # Create default factory for PortfolioManagerOutput
     def create_default_portfolio_output():
         return PortfolioManagerOutput(decisions={ticker: PortfolioDecision(action="hold", quantity=0, confidence=0.0, reasoning="Error in portfolio management, defaulting to hold") for ticker in tickers})
 

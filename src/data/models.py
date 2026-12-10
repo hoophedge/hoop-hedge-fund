@@ -71,7 +71,6 @@ class LineItem(BaseModel):
     period: str
     currency: str
 
-    # Allow additional fields dynamically
     model_config = {"extra": "allow"}
 
 
@@ -120,7 +119,7 @@ class Position(BaseModel):
 
 
 class Portfolio(BaseModel):
-    positions: dict[str, Position]  # ticker -> Position mapping
+    positions: dict[str, Position]
     total_cash: float = 0.0
 
 
@@ -128,12 +127,12 @@ class AnalystSignal(BaseModel):
     signal: str | None = None
     confidence: float | None = None
     reasoning: dict | str | None = None
-    max_position_size: float | None = None  # For risk management signals
+    max_position_size: float | None = None
 
 
 class TickerAnalysis(BaseModel):
     ticker: str
-    analyst_signals: dict[str, AnalystSignal]  # agent_name -> signal mapping
+    analyst_signals: dict[str, AnalystSignal]
 
 
 class AgentStateData(BaseModel):
@@ -141,7 +140,7 @@ class AgentStateData(BaseModel):
     portfolio: Portfolio
     start_date: str
     end_date: str
-    ticker_analyses: dict[str, TickerAnalysis]  # ticker -> analysis mapping
+    ticker_analyses: dict[str, TickerAnalysis]
 
 
 class AgentStateMetadata(BaseModel):
