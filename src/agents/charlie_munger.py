@@ -581,14 +581,13 @@ def calculate_munger_valuation(financial_line_items: list, market_cap: float) ->
 
 
 def analyze_news_sentiment(news_items: list) -> str:
-    """
-    Simple qualitative analysis of recent news.
-    Munger pays attention to significant news but doesn't overreact to short-term stories.
-    """
-    if not news_items or len(news_items) == 0:
+    """Summarise how many recent headlines read as positive or negative."""
+    if not news_items:
         return "No news data available"
-    
-    return f"Qualitative review of {len(news_items)} recent news items would be needed"
+
+    positive = sum(1 for item in news_items if item.sentiment == "positive")
+    negative = sum(1 for item in news_items if item.sentiment == "negative")
+    return f"{len(news_items)} recent headlines: {positive} positive, {negative} negative, {len(news_items) - positive - negative} neutral"
 
 
 def generate_munger_output(

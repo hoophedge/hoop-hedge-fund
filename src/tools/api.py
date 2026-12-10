@@ -26,6 +26,7 @@ from data.models import (
 _cache = get_cache()
 
 CACHE_EDGE_SLACK_DAYS = 5
+OUTFLOW_LINE_ITEMS = ("capital_expenditure", "dividends_and_other_cash_distributions")
 SNAPSHOT_MAX_AGE_DAYS = 7
 OPTION_EXPIRIES_READ = 4
 POSITIVE_HEADLINE_WORDS = frozenset(
@@ -45,6 +46,13 @@ def score_headline(title: str) -> str:
     words = set(re.findall(r"[a-z]+", title.lower()))
     balance = len(words & POSITIVE_HEADLINE_WORDS) - len(words & NEGATIVE_HEADLINE_WORDS)
     return "positive" if balance > 0 else "negative" if balance < 0 else "neutral"
+
+
+def _growth(current: float | None, previous: float | None) -> float | None:
+    """Change from the previous period as a fraction, or None when it cannot be measured from a positive base."""
+    if current is None or previous is None or previous <= 0:
+        return None
+    return current / previous - 1
 
 
 def _is_current(end_date: str) -> bool:
@@ -286,17 +294,19 @@ def get_financial_metrics(
         yf_ticker = yf.Ticker(ticker)
         
         info = yf_ticker.info
-        financial_data = yf_ticker.financials
-        balance_sheet = yf_ticker.balance_sheet
-        cash_flow = yf_ticker.cashflow
-        
-        quarterly_financials = yf_ticker.quarterly_financials
-        quarterly_balance_sheet = yf_ticker.quarterly_balance_sheet
-        quarterly_cashflow = yf_ticker.quarterly_cashflow
+        # Read one set of statements. Mixing yearly and quarterly dates left every other period empty.
+        # shortcut: "ttm" reads the yearly statements, not a rolling four quarters; build the sum when an analyst needs it.
+        if period == "quarterly":
+            financial_data = yf_ticker.quarterly_financials
+            balance_sheet = yf_ticker.quarterly_balance_sheet
+            cash_flow = yf_ticker.quarterly_cashflow
+        else:
+            financial_data = yf_ticker.financials
+            balance_sheet = yf_ticker.balance_sheet
+            cash_flow = yf_ticker.cashflow
         
         all_dates = set()
-        for df in [financial_data, balance_sheet, cash_flow, 
-                  quarterly_financials, quarterly_balance_sheet, quarterly_cashflow]:
+        for df in [financial_data, balance_sheet, cash_flow]:
             if not df.empty:
                 all_dates.update(df.columns)
         
@@ -349,11 +359,22 @@ def get_financial_metrics(
                     prev_revenue = get_value_from_df(financial_data, 'Total Revenue', prev_date)
                     prev_net_income = get_value_from_df(financial_data, 'Net Income', prev_date)
                     
-                    revenue_growth = (total_revenue / prev_revenue - 1) if total_revenue and prev_revenue else None
-                    earnings_growth = (net_income / prev_net_income - 1) if net_income and prev_net_income else None
+                    prev_assets = get_value_from_df(balance_sheet, 'Total Assets', prev_date)
+                    prev_liabilities = get_value_from_df(balance_sheet, 'Total Liabilities Net Minority Interest', prev_date)
+                    prev_equity = prev_assets - prev_liabilities if prev_assets and prev_liabilities else None
+                    prev_ocf = get_value_from_df(cash_flow, 'Operating Cash Flow', prev_date)
+                    prev_capex = get_value_from_df(cash_flow, 'Capital Expenditure', prev_date)
+                    prev_fcf = prev_ocf + prev_capex if prev_ocf and prev_capex else None
+
+                    revenue_growth = _growth(total_revenue, prev_revenue)
+                    earnings_growth = _growth(net_income, prev_net_income)
+                    book_value_growth = _growth(total_equity, prev_equity)
+                    free_cash_flow_growth = _growth(free_cash_flow, prev_fcf)
+                    operating_income_growth = _growth(operating_income, get_value_from_df(financial_data, 'Operating Income', prev_date))
+                    ebitda_growth = _growth(get_value_from_df(financial_data, 'EBITDA', date), get_value_from_df(financial_data, 'EBITDA', prev_date))
                 else:
-                    revenue_growth = None
-                    earnings_growth = None
+                    revenue_growth = earnings_growth = book_value_growth = None
+                    free_cash_flow_growth = operating_income_growth = ebitda_growth = None
                 
                 shares_outstanding = info.get('sharesOutstanding')
                 if shares_outstanding:
@@ -400,11 +421,12 @@ def get_financial_metrics(
                     interest_coverage=None,
                     revenue_growth=revenue_growth,
                     earnings_growth=earnings_growth,
-                    book_value_growth=None,
-                    earnings_per_share_growth=None,
-                    free_cash_flow_growth=None,
-                    operating_income_growth=None,
-                    ebitda_growth=None,
+                    book_value_growth=book_value_growth,
+                    # Per-share figures use today's share count for every period, so this equals earnings growth.
+                    earnings_per_share_growth=earnings_growth,
+                    free_cash_flow_growth=free_cash_flow_growth,
+                    operating_income_growth=operating_income_growth,
+                    ebitda_growth=ebitda_growth,
                     payout_ratio=info.get('payoutRatio'),
                     earnings_per_share=earnings_per_share,
                     book_value_per_share=book_value_per_share,
@@ -543,19 +565,19 @@ def search_line_items(
     try:
         yf_ticker = yf.Ticker(ticker)
         
-        income_stmt = yf_ticker.income_stmt
-        balance_sheet = yf_ticker.balance_sheet
-        cash_flow = yf_ticker.cashflow
-        
-        q_income_stmt = yf_ticker.quarterly_income_stmt
-        q_balance_sheet = yf_ticker.quarterly_balance_sheet
-        q_cash_flow = yf_ticker.quarterly_cashflow
+        if period == "quarterly":
+            income_stmt = yf_ticker.quarterly_income_stmt
+            balance_sheet = yf_ticker.quarterly_balance_sheet
+            cash_flow = yf_ticker.quarterly_cashflow
+        else:
+            income_stmt = yf_ticker.income_stmt
+            balance_sheet = yf_ticker.balance_sheet
+            cash_flow = yf_ticker.cashflow
         
         info = yf_ticker.info
         
         all_dates = set()
-        for df in [income_stmt, balance_sheet, cash_flow, 
-                   q_income_stmt, q_balance_sheet, q_cash_flow]:
+        for df in [income_stmt, balance_sheet, cash_flow]:
             if hasattr(df, 'columns'):
                 all_dates.update(df.columns)
                 
@@ -603,7 +625,11 @@ def search_line_items(
                     field_name, source_df = line_item_mapping[item]
                     
                     if field_name and source_df is not None:
-                        line_item_data[item] = get_value_from_df(source_df, field_name, date)
+                        value = get_value_from_df(source_df, field_name, date)
+                        # Yahoo reports cash paid out as a negative number. Analysts get the amount spent, as a positive number.
+                        if item in OUTFLOW_LINE_ITEMS and value is not None:
+                            value = abs(value)
+                        line_item_data[item] = value
                     
                     elif item == "gross_margin":
                         gross_profit = get_value_from_df(income_stmt, "Gross Profit", date)
@@ -1035,11 +1061,23 @@ def get_price_data(ticker: str, start_date: str, end_date: str) -> pd.DataFrame:
     prices = get_prices(ticker, start_date, end_date)
     return prices_to_df(prices)
 
+ROW_ALIASES = {
+    "Total Revenue": ("Operating Revenue",),
+    "EBITDA": ("Normalized EBITDA",),
+    "Dividends Paid": ("Cash Dividends Paid", "Common Stock Dividend Paid"),
+}
+
+
 def get_value_from_df(df, field_name, date):
     """Safely extract a value from a dataframe if it exists."""
-    if df is None or df.empty or field_name not in df.index:
+    if df is None or df.empty:
         return None
-        
+    if field_name not in df.index:
+        # Yahoo does not label every company's rows the same way.
+        field_name = next((name for name in ROW_ALIASES.get(field_name, ()) if name in df.index), None)
+        if field_name is None:
+            return None
+
     try:
         value = df.loc[field_name, date]
         return float(value) if not pd.isna(value) else None

@@ -49,6 +49,9 @@ def bill_ackman_agent(state: AgentState):
             limit=5
         )
         
+        # The data arrives newest first. The analysis below reads trends from oldest to newest.
+        financial_line_items = financial_line_items[::-1]
+
         progress.update_status("bill_ackman_agent", ticker, "Getting market cap")
         market_cap = get_market_cap(ticker, end_date)
         
@@ -223,7 +226,7 @@ def analyze_financial_discipline(metrics: list, financial_line_items: list) -> d
     
     dividends_list = [item.dividends_and_other_cash_distributions for item in financial_line_items if item.dividends_and_other_cash_distributions is not None]
     if dividends_list:
-        paying_dividends_count = sum(1 for d in dividends_list if d < 0)
+        paying_dividends_count = sum(1 for d in dividends_list if d > 0)
         if paying_dividends_count >= (len(dividends_list) // 2 + 1):
             score += 1
             details.append("Company has a history of returning capital to shareholders (dividends).")
@@ -248,6 +251,22 @@ def analyze_financial_discipline(metrics: list, financial_line_items: list) -> d
     }
 
 
+DISCOUNT_RATE = 0.10
+TERMINAL_MULTIPLE = 15
+PROJECTION_YEARS = 5
+DEFAULT_GROWTH_RATE = 0.06
+MAX_GROWTH_RATE = 0.10
+
+
+def estimate_growth_rate(financial_line_items: list) -> float:
+    """Yearly revenue growth over the periods given (oldest first), held between 0 and MAX_GROWTH_RATE."""
+    revenues = [item.revenue for item in financial_line_items if item.revenue]
+    if len(revenues) < 2 or revenues[0] <= 0 or revenues[-1] <= 0:
+        return DEFAULT_GROWTH_RATE
+    yearly = (revenues[-1] / revenues[0]) ** (1 / (len(revenues) - 1)) - 1
+    return max(0.0, min(MAX_GROWTH_RATE, yearly))
+
+
 def analyze_valuation(financial_line_items: list, market_cap: float) -> dict:
     """
     Ackman invests in companies trading at a discount to intrinsic value.
@@ -264,10 +283,10 @@ def analyze_valuation(financial_line_items: list, market_cap: float) -> dict:
     latest = financial_line_items[-1]
     fcf = latest.free_cash_flow if latest.free_cash_flow else 0
     
-    growth_rate = 0.06
-    discount_rate = 0.10
-    terminal_multiple = 15
-    projection_years = 5
+    growth_rate = estimate_growth_rate(financial_line_items)
+    discount_rate = DISCOUNT_RATE
+    terminal_multiple = TERMINAL_MULTIPLE
+    projection_years = PROJECTION_YEARS
     
     if fcf <= 0:
         return {
@@ -295,6 +314,7 @@ def analyze_valuation(financial_line_items: list, market_cap: float) -> dict:
         score += 1
     
     details = [
+        f"Assumed {growth_rate:.1%} yearly growth, {discount_rate:.0%} discount rate, {terminal_multiple}x terminal multiple",
         f"Calculated intrinsic value: ~{intrinsic_value:,.2f}",
         f"Market cap: ~{market_cap:,.2f}",
         f"Margin of safety: {margin_of_safety:.2%}"

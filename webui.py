@@ -30,10 +30,6 @@ API_PORT = 5000
 SRC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
 sys.path.append(SRC_DIR)
 
-import io
-import sys
-import traceback
-
 
 websocket_clients = []
 

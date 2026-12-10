@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, root_validator
+from pydantic import BaseModel, Field, model_validator
 import json
 from typing_extensions import Literal, Dict, Any
 from utils.progress import progress
@@ -28,7 +28,8 @@ class AnalystPersona(BaseModel):
 class TextResponseBase(BaseModel):
     text: str
     
-    @root_validator(pre=True)
+    @model_validator(mode="before")
+    @classmethod
     def extract_text_from_various_formats(cls, values):
         if isinstance(values, str):
             return {"text": values}
@@ -80,7 +81,8 @@ class ConclusionResponse(TextResponseBase):
 class TopicsResponse(BaseModel):
     topics: list[str]
     
-    @root_validator(pre=True)
+    @model_validator(mode="before")
+    @classmethod
     def extract_topics(cls, values):
         if isinstance(values, str):
             try:

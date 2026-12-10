@@ -57,6 +57,9 @@ def cathie_wood_agent(state: AgentState):
             limit=5
         )
 
+        # The data arrives newest first. The analysis below reads trends from oldest to newest.
+        financial_line_items = financial_line_items[::-1]
+
         progress.update_status("cathie_wood_agent", ticker, "Getting market cap")
         market_cap = get_market_cap(ticker, end_date)
 

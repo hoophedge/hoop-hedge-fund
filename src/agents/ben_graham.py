@@ -118,7 +118,7 @@ def analyze_earnings_stability(metrics: list, financial_line_items: list) -> dic
     else:
         details.append("EPS was negative in multiple periods.")
 
-    if eps_vals[-1] > eps_vals[0]:
+    if eps_vals[0] > eps_vals[-1]:
         score += 1
         details.append("EPS grew from earliest to latest period.")
     else:
@@ -190,7 +190,7 @@ def analyze_financial_strength(metrics: list, financial_line_items: list) -> dic
 
     div_periods = [item.dividends_and_other_cash_distributions for item in financial_line_items if item.dividends_and_other_cash_distributions is not None]
     if div_periods:
-        div_paid_years = sum(1 for d in div_periods if d < 0)
+        div_paid_years = sum(1 for d in div_periods if d > 0)
         if div_paid_years > 0:
             if div_paid_years >= (len(div_periods) // 2 + 1):
                 score += 1
