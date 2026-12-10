@@ -27,7 +27,7 @@ class RedditPost(BaseModel):
     created_utc: float
     url: str
     text: str = ""
-    sentiment: str = "neutral"  # Will be filled in with analysis
+    sentiment: str = "neutral"
 
 
 def wsb_agent(state: AgentState):
@@ -41,7 +41,7 @@ def wsb_agent(state: AgentState):
     """
     data = state["data"]
     end_date = data["end_date"]
-    start_date = data.get("start_date")  # This might be None
+    start_date = data.get("start_date")
     tickers = data["tickers"]
     
     analysis_data = {}
@@ -49,7 +49,6 @@ def wsb_agent(state: AgentState):
     
     for ticker in tickers:
         progress.update_status("wsb_agent", ticker, "Fetching financial metrics")
-        # Fetch required data
         metrics = get_financial_metrics(ticker, end_date, period="annual", limit=5)
         
         progress.update_status("wsb_agent", ticker, "Gathering financial line items")
@@ -72,12 +71,10 @@ def wsb_agent(state: AgentState):
         market_cap = get_market_cap(ticker, end_date)
         
         progress.update_status("wsb_agent", ticker, "Fetching Reddit WSB posts")
-        # Get a small number of high-quality, recent Reddit posts
         print(f"\n--- FETCHING TOP RECENT WSB POSTS FOR ${ticker} ---\n")
         reddit_posts = get_reddit_posts(ticker, start_date, end_date, limit=10)
         
         progress.update_status("wsb_agent", ticker, "Analyzing social media hype")
-        # Get company news to analyze social sentiment
         company_news = get_company_news(ticker, end_date, limit=100)
         
         progress.update_status("wsb_agent", ticker, "Analyzing meme potential")
@@ -89,23 +86,20 @@ def wsb_agent(state: AgentState):
         progress.update_status("wsb_agent", ticker, "Analyzing YOLO options potential")
         options_analysis = analyze_options_potential(metrics, financial_line_items, market_cap)
         
-        # Calculate total score
         total_score = (
             meme_analysis["score"] + 
             squeeze_analysis["score"] + 
             options_analysis["score"]
         )
-        max_possible_score = 15  # Normalize scores to be out of 15
+        max_possible_score = 15
         
-        # Generate trading signal based on WSB mentality
-        if total_score >= 0.6 * max_possible_score:  # Lower threshold for bullish - WSB is optimistic!
+        if total_score >= 0.6 * max_possible_score:
             signal = "bullish"
         elif total_score <= 0.3 * max_possible_score:
             signal = "bearish"
         else:
             signal = "neutral"
         
-        # Store analysis data
         analysis_data[ticker] = {
             "signal": signal,
             "score": total_score,
@@ -128,7 +122,6 @@ def wsb_agent(state: AgentState):
             model_provider=state["metadata"]["model_provider"],
         )
         
-        # Store analysis in consistent format with other agents
         wsb_analysis[ticker] = {
             "signal": wsb_output.signal,
             "confidence": wsb_output.confidence,
@@ -137,9 +130,7 @@ def wsb_agent(state: AgentState):
         
         progress.update_status("wsb_agent", ticker, "Done")
         
-        # Remove testimonial feature and simplified sentiment summary
         if reddit_posts:
-            # Display simple stats about the posts
             bullish_count = sum(1 for post in reddit_posts if post.sentiment == "bullish")
             bearish_count = sum(1 for post in reddit_posts if post.sentiment == "bearish")
             neutral_count = len(reddit_posts) - bullish_count - bearish_count
@@ -147,17 +138,14 @@ def wsb_agent(state: AgentState):
             print(f"\nWSB Stats for {ticker}: {len(reddit_posts)} posts found.")
             print(f"Sentiment: {bullish_count} bullish, {bearish_count} bearish, {neutral_count} neutral\n")
     
-    # Create the message
     message = HumanMessage(
         content=json.dumps(wsb_analysis),
         name="wsb_agent"
     )
     
-    # Show reasoning if requested
     if state["metadata"]["show_reasoning"]:
         show_agent_reasoning(wsb_analysis, "WallStreetBets Agent")
     
-    # Add the signal to the analyst_signals list
     state["data"]["analyst_signals"]["wsb_agent"] = wsb_analysis
     
     return {
@@ -180,32 +168,26 @@ def get_reddit_posts(ticker: str, start_date: str = None, end_date: str = None, 
         List of RedditPost objects, prioritizing recent posts with good engagement
     """
     try:
-        # Try to initialize PRAW client
         reddit_client_id = os.environ.get("REDDIT_CLIENT_ID")
         reddit_client_secret = os.environ.get("REDDIT_CLIENT_SECRET")
         reddit_user_agent = os.environ.get("REDDIT_USER_AGENT", "wsb_agent:v1.0")
         
         if not reddit_client_id or not reddit_client_secret:
-            # Gracefully handle missing credentials
             print("Reddit API credentials not found. Set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET in environment")
             return []
         
-        # Initialize Reddit client
         reddit = praw.Reddit(
             client_id=reddit_client_id,
             client_secret=reddit_client_secret,
             user_agent=reddit_user_agent
         )
         
-        # Only use r/wallstreetbets
         subreddit = reddit.subreddit("wallstreetbets")
         all_posts = []
         
-        # Search terms - both "$TICKER" and "TICKER" formats
         search_terms = [f"${ticker}", ticker]
-        initial_fetch_limit = 20  # Fetch more initially to filter for quality
+        initial_fetch_limit = 20
         
-        # First, try to get the newest posts (last 24 hours)
         for term in search_terms:
             new_results = subreddit.search(
                 term,
@@ -215,13 +197,11 @@ def get_reddit_posts(ticker: str, start_date: str = None, end_date: str = None, 
             )
             
             for post in new_results:
-                # Only add posts with at least 10 upvotes
                 if post.score >= 10:
                     reddit_post = create_reddit_post(post)
                     all_posts.append(reddit_post)
                     print(f"NEW: {post.title} - {reddit_post.url} (↑{post.score}, {post.num_comments} comments)")
         
-        # If we don't have enough posts, try hot posts from the past week
         if len(all_posts) < limit:
             hot_results = subreddit.search(
                 term,
@@ -231,7 +211,6 @@ def get_reddit_posts(ticker: str, start_date: str = None, end_date: str = None, 
             )
             
             for post in hot_results:
-                # Skip posts we've already added
                 if any(p.url == f"https://reddit.com{post.permalink}" for p in all_posts):
                     continue
                     
@@ -239,20 +218,15 @@ def get_reddit_posts(ticker: str, start_date: str = None, end_date: str = None, 
                 all_posts.append(reddit_post)
                 print(f"HOT: {post.title} - {reddit_post.url} (↑{post.score}, {post.num_comments} comments)")
                 
-                # Break once we have enough posts
                 if len(all_posts) >= limit:
                     break
         
-        # Sort by a combination of recency (70%) and score (30%) to get recent, high-quality posts
         one_day_ago = datetime.now().timestamp() - 86400
         all_posts.sort(key=lambda x: (
-            # Higher weight to posts from the last 24 hours
             (2 if x.created_utc > one_day_ago else 1) * 0.7 +
-            # Some weight to post score
             (min(x.score, 1000) / 1000) * 0.3
         ), reverse=True)
         
-        # Return the top posts (limited to requested amount)
         return all_posts[:limit]
     
     except Exception as e:
@@ -272,7 +246,6 @@ def create_reddit_post(post) -> RedditPost:
         text=post.selftext if hasattr(post, "selftext") else ""
     )
     
-    # Simple sentiment analysis based on keywords
     text = (post.title + " " + post.selftext).lower()
     bullish_words = ["bull", "buy", "calls", "moon", "rocket", "yolo", "tendies", "gain", "long"]
     bearish_words = ["bear", "put", "short", "drill", "crash", "tank", "loss", "guh", "dump"]
@@ -303,7 +276,6 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
     score = 0
     details = []
     
-    # Check for social media mentions in news
     social_keywords = [
         'reddit', 'twitter', 'wallstreetbets', 'wsb', 'social media', 'viral',
         'meme', 'trending', 'retail investors', 'robinhood', 'tiktok', 'hype',
@@ -318,7 +290,6 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
                 social_mentions += 1
                 break
     
-    # Score based on social mentions
     if social_mentions > 10:
         score += 5
         details.append(f"Major social media buzz: {social_mentions} mentions - peak meme potential")
@@ -331,20 +302,15 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
     else:
         details.append("Limited social media mentions - no meme buzz detected")
     
-    # Reddit activity analysis
     if reddit_posts:
-        # Count posts by sentiment
         bullish_posts = sum(1 for post in reddit_posts if post.sentiment == "bullish")
         bearish_posts = sum(1 for post in reddit_posts if post.sentiment == "bearish")
         
-        # Total engagement (upvotes + comments)
         total_engagement = sum(post.score + post.num_comments for post in reddit_posts)
         avg_engagement = total_engagement / len(reddit_posts) if reddit_posts else 0
         
-        # Calculate Reddit score component
         reddit_score = 0
         
-        # Post volume scoring
         if len(reddit_posts) > 20:
             reddit_score += 2
             details.append(f"Massive Reddit activity: {len(reddit_posts)} recent posts - viral meme status")
@@ -358,7 +324,6 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
             reddit_score += 0.5
             details.append(f"Some Reddit activity: {len(reddit_posts)} recent posts - on WSB radar")
         
-        # Sentiment scoring (WSB loves positivity)
         sentiment_ratio = bullish_posts / len(reddit_posts) if reddit_posts else 0
         if sentiment_ratio > 0.8:
             reddit_score += 1.5
@@ -367,7 +332,6 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
             reddit_score += 1
             details.append(f"Bullish Reddit sentiment: {sentiment_ratio:.0%} positive posts - gaining ape followers")
         
-        # Engagement scoring
         if avg_engagement > 1000:
             reddit_score += 1.5
             details.append(f"Massive Reddit engagement: {avg_engagement:.0f} avg upvotes+comments - peak meme energy")
@@ -378,24 +342,21 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
             reddit_score += 0.5
             details.append(f"Decent Reddit engagement: {avg_engagement:.0f} avg upvotes+comments - respectable attention")
         
-        score += min(reddit_score, 5)  # Cap Reddit score at 5 points
+        score += min(reddit_score, 5)
     
-    # Market cap analysis for meme potential
-    # WSB tends to prefer stocks they can actually move - small to mid cap
     if market_cap:
-        if 100_000_000 <= market_cap <= 10_000_000_000:  # $100M to $10B
+        if 100_000_000 <= market_cap <= 10_000_000_000:
             score += 3
             details.append(f"Perfect market cap for memes: ${market_cap/1_000_000_000:.1f}B - small enough to move")
-        elif market_cap < 100_000_000:  # < $100M
+        elif market_cap < 100_000_000:
             score += 2
             details.append(f"Micro-cap: ${market_cap/1_000_000:.1f}M - moonshot potential but super risky")
-        elif market_cap <= 50_000_000_000:  # < $50B
+        elif market_cap <= 50_000_000_000:
             score += 1
             details.append(f"Mid-cap: ${market_cap/1_000_000_000:.1f}B - still movable with enough retail interest")
         else:
             details.append(f"Too large: ${market_cap/1_000_000_000:.1f}B - hard for retail to influence")
     
-    # Ticker symbol analysis - shorter is better for memes
     if len(ticker) <= 3:
         score += 2
         details.append(f"Short, catchy ticker: ${ticker} - perfect for memes")
@@ -403,15 +364,12 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
         score += 1
         details.append(f"Decent ticker length: ${ticker} - workable for memes")
     
-    # Check for brand recognition from company name or news mentions
     brand_score = 0
     
-    # Special cases for well-known meme stocks
     if ticker in ["GME", "AMC", "BB", "PLTR", "TSLA", "HOOD", "BBBY", "NOK", "WISH", "CLOV"]:
         brand_score = 5
         details.append(f"Classic meme stock: ${ticker} - proven retail favorite")
     else:
-        # Extract company name from news if available
         company_names = set([news.title.split(':')[0] for news in company_news[:5] if ':' in news.title])
         
         if len(company_names) > 0:
@@ -428,7 +386,7 @@ def analyze_meme_potential(company_news: list, ticker: str, market_cap: float, r
     }
     
     return {
-        "score": min(score, 10) / 2,  # Normalize to 0-5 scale
+        "score": min(score, 10) / 2,
         "details": "; ".join(details),
         "social_mentions": social_mentions,
         "brand_score": brand_score,
@@ -450,8 +408,6 @@ def analyze_short_squeeze_potential(metrics: list, financial_line_items: list, m
     score = 0
     details = []
     
-    # For a real implementation, you would pull short interest data from an API
-    # Here we'll simulate it based on available metrics
     
     if not metrics or not financial_line_items:
         return {
@@ -459,10 +415,7 @@ def analyze_short_squeeze_potential(metrics: list, financial_line_items: list, m
             "details": "Insufficient data to analyze short squeeze potential"
         }
     
-    # Check for price volatility - a prerequisite for a squeeze
-    # In a real implementation, you'd calculate the actual volatility
     if len(metrics) >= 2:
-        # Simulate high volatility for stocks with high debt and low cash
         latest = financial_line_items[0]
         if hasattr(latest, 'cash_and_equivalents') and hasattr(latest, 'total_debt'):
             if latest.cash_and_equivalents and latest.total_debt:
@@ -474,13 +427,11 @@ def analyze_short_squeeze_potential(metrics: list, financial_line_items: list, m
                     score += 1
                     details.append("Moderate cash/debt pressure - some squeeze potential")
     
-    # Estimated float based on market cap and financial data
     float_score = 0
     if market_cap and financial_line_items[0].outstanding_shares:
         shares = financial_line_items[0].outstanding_shares
         avg_price = market_cap / shares
         
-        # Small float is better for squeezes
         if shares < 50_000_000:
             float_score = 3
             details.append(f"Small float ({shares/1_000_000:.1f}M shares) - perfect for a squeeze!")
@@ -495,7 +446,6 @@ def analyze_short_squeeze_potential(metrics: list, financial_line_items: list, m
     
     score += float_score
     
-    # Profitability factor - unprofitable companies often have higher short interest
     profit_score = 0
     if len(financial_line_items) >= 2:
         recent_profits = [item.net_income for item in financial_line_items[:2] if hasattr(item, 'net_income') and item.net_income is not None]
@@ -508,23 +458,21 @@ def analyze_short_squeeze_potential(metrics: list, financial_line_items: list, m
     
     score += profit_score
     
-    # Industry factor - some industries are more prone to short squeezes
-    # This would be better with real industry classification data
     industry_score = 0
-    if ticker.startswith(('GME', 'AMC', 'BB', 'NOK')):  # Legacy tech or entertainment
+    if ticker.startswith(('GME', 'AMC', 'BB', 'NOK')):
         industry_score = 2
         details.append("Industry with historical squeeze precedent")
-    elif ticker.startswith(('TSLA', 'LCID', 'RIVN')):  # EV sector
+    elif ticker.startswith(('TSLA', 'LCID', 'RIVN')):
         industry_score = 2
         details.append("EV sector with high short interest history")
-    elif ticker.startswith(('PLTR', 'AI', 'PATH')):  # Tech/AI
+    elif ticker.startswith(('PLTR', 'AI', 'PATH')):
         industry_score = 1
         details.append("Tech sector with moderate short interest potential")
     
     score += industry_score
     
     return {
-        "score": min(score, 10) / 2,  # Normalize to 0-5 scale
+        "score": min(score, 10) / 2,
         "details": "; ".join(details),
         "float_score": float_score,
         "profit_score": profit_score,
@@ -552,12 +500,10 @@ def analyze_options_potential(metrics: list, financial_line_items: list, market_
             "details": "Insufficient data for options analysis"
         }
     
-    # Calculate share price (market cap / outstanding shares)
     share_price = 0
     if financial_line_items[0].outstanding_shares and financial_line_items[0].outstanding_shares > 0:
         share_price = market_cap / financial_line_items[0].outstanding_shares
     
-    # Analyze price point for options liquidity
     price_score = 0
     if 10 <= share_price <= 500:
         price_score = 3
@@ -577,10 +523,8 @@ def analyze_options_potential(metrics: list, financial_line_items: list, market_
     
     score += price_score
     
-    # Analyze volatility potential (for real implementation, use actual volatility metrics)
     vol_score = 0
     if len(metrics) >= 2:
-        # If price-to-earnings ratio is negative or extremely high, that often indicates volatility
         pe_ratio = metrics[0].price_to_earnings_ratio
         if pe_ratio is not None and (pe_ratio < 0 or pe_ratio > 100):
             vol_score = 3
@@ -594,15 +538,14 @@ def analyze_options_potential(metrics: list, financial_line_items: list, market_
     
     score += vol_score
     
-    # Analyze market cap for options liquidity
     mcap_score = 0
-    if market_cap > 10_000_000_000:  # > $10B
+    if market_cap > 10_000_000_000:
         mcap_score = 3
         details.append(f"Large cap (${market_cap/1_000_000_000:.1f}B) - liquid options market")
-    elif market_cap > 2_000_000_000:  # > $2B
+    elif market_cap > 2_000_000_000:
         mcap_score = 2
         details.append(f"Mid cap (${market_cap/1_000_000_000:.1f}B) - decent options liquidity")
-    elif market_cap > 300_000_000:  # > $300M
+    elif market_cap > 300_000_000:
         mcap_score = 1
         details.append(f"Small cap (${market_cap/1_000_000:.1f}M) - limited options liquidity")
     else:
@@ -610,16 +553,14 @@ def analyze_options_potential(metrics: list, financial_line_items: list, market_
     
     score += mcap_score
     
-    # Additional factors for WSB-style options plays
     if financial_line_items[0].research_and_development and financial_line_items[0].revenue:
-        # Check if R&D is high relative to revenue (tech/biotech plays popular on WSB)
         rd_to_revenue = financial_line_items[0].research_and_development / financial_line_items[0].revenue
-        if rd_to_revenue > 0.2:  # >20% of revenue on R&D
+        if rd_to_revenue > 0.2:
             score += 1
             details.append(f"High R&D spending ({rd_to_revenue:.1%} of revenue) - potential for binary events")
     
     return {
-        "score": min(score, 10) / 2,  # Normalize to 0-5 scale
+        "score": min(score, 10) / 2,
         "details": "; ".join(details),
         "price": share_price,
         "price_score": price_score,
@@ -686,13 +627,11 @@ def generate_wsb_output(
         )
     ])
 
-    # Generate the prompt
     prompt = template.invoke({
         "analysis_data": json.dumps(analysis_data, indent=2),
         "ticker": ticker
     })
 
-    # Create default factory for WSBSignal
     def create_default_signal():
         return WSBSignal(signal="neutral", confidence=0.0, reasoning="Error in analysis, defaulting to neutral")
 

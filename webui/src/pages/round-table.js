@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, Typography, Card, CardContent, TextField, Button, Chip, Grid, CircularProgress, Paper, Avatar, IconButton, Divider, FormControlLabel, Checkbox } from '@mui/material';
+import { Alert, Box, Typography, Card, CardContent, TextField, Button, Chip, Grid, CircularProgress, Paper, Avatar, IconButton, Divider, FormControlLabel, Checkbox } from '@mui/material';
 import { Send as SendIcon, BarChart as BarChartIcon, Person as PersonIcon, Assessment as AssessmentIcon, Download as DownloadIcon } from '@mui/icons-material';
 
 // Sample AI personas with their characteristics
@@ -85,6 +85,10 @@ export default function RoundTable() {
       <Typography variant="h4" component="h1" gutterBottom>
         Investment Round Table
       </Typography>
+      
+      <Alert severity="warning" sx={{ mb: 3 }}>
+        This page shows built-in sample data. It is not connected to the API yet, so the result does not reflect your inputs.
+      </Alert>
       
       {!conversation ? (
         <Card>

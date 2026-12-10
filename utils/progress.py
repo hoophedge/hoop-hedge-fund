@@ -6,7 +6,6 @@ class ProgressTracker:
         if self.handler:
             self.handler.update_status(agent, ticker, status)
         else:
-            # Default implementation - print to console
             if ticker:
                 print(f"[{agent}] {ticker}: {status}")
             else:
@@ -20,5 +19,4 @@ class ProgressTracker:
         if self.handler:
             self.handler.complete()
 
-# Global instance
 progress = ProgressTracker() 

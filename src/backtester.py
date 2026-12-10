@@ -34,10 +34,10 @@ class Backtester:
         start_date: str,
         end_date: str,
         initial_capital: float,
-        model_name: str = "gpt-4o",
+        model_name: str = "gpt-6-sol",
         model_provider: str = "OpenAI",
         selected_analysts: list[str] = [],
-        initial_margin_requirement: float = 0.0,
+        initial_margin_requirement: float = 0.5,
         is_crypto: bool = False,
     ):
         """
@@ -62,27 +62,25 @@ class Backtester:
         self.selected_analysts = selected_analysts
         self.is_crypto = is_crypto
 
-        # Store the margin ratio (e.g. 0.5 means 50% margin required).
         self.margin_ratio = initial_margin_requirement
 
-        # Initialize portfolio with support for long/short positions
         self.portfolio_values = []
         self.portfolio = {
             "cash": initial_capital,
-            "margin_used": 0.0,  # total margin usage across all short positions
+            "margin_used": 0.0,
             "positions": {
                 ticker: {
-                    "long": 0,               # Number of shares held long
-                    "short": 0,              # Number of shares held short
-                    "long_cost_basis": 0.0,  # Average cost basis per share (long)
-                    "short_cost_basis": 0.0, # Average cost basis per share (short)
-                    "short_margin_used": 0.0 # Dollars of margin used for this ticker's short
+                    "long": 0,
+                    "short": 0,
+                    "long_cost_basis": 0.0,
+                    "short_cost_basis": 0.0,
+                    "short_margin_used": 0.0
                 } for ticker in tickers
             },
             "realized_gains": {
                 ticker: {
-                    "long": 0.0,   # Realized gains from long positions
-                    "short": 0.0,  # Realized gains from short positions
+                    "long": 0.0,
+                    "short": 0.0,
                 } for ticker in tickers
             }
         }
@@ -96,13 +94,12 @@ class Backtester:
         if quantity <= 0:
             return 0
 
-        quantity = int(quantity)  # force integer shares
+        quantity = int(quantity)
         position = self.portfolio["positions"][ticker]
 
         if action == "buy":
             cost = quantity * current_price
             if cost <= self.portfolio["cash"]:
-                # Weighted average cost basis for the new total
                 old_shares = position["long"]
                 old_cost_basis = position["long_cost_basis"]
                 new_shares = quantity
@@ -117,7 +114,6 @@ class Backtester:
                 self.portfolio["cash"] -= cost
                 return quantity
             else:
-                # Calculate maximum affordable quantity
                 max_quantity = int(self.portfolio["cash"] / current_price)
                 if max_quantity > 0:
                     cost = max_quantity * current_price
@@ -136,10 +132,8 @@ class Backtester:
                 return 0
 
         elif action == "sell":
-            # You can only sell as many as you own
             quantity = min(quantity, position["long"])
             if quantity > 0:
-                # Realized gain/loss using average cost basis
                 avg_cost_per_share = position["long_cost_basis"] if position["long"] > 0 else 0
                 realized_gain = (current_price - avg_cost_per_share) * quantity
                 self.portfolio["realized_gains"][ticker]["long"] += realized_gain
@@ -162,7 +156,6 @@ class Backtester:
             proceeds = current_price * quantity
             margin_required = proceeds * self.margin_ratio
             if margin_required <= self.portfolio["cash"]:
-                # Weighted average short cost basis
                 old_short_shares = position["short"]
                 old_cost_basis = position["short_cost_basis"]
                 new_shares = quantity
@@ -175,16 +168,13 @@ class Backtester:
 
                 position["short"] += quantity
 
-                # Update margin usage
                 position["short_margin_used"] += margin_required
                 self.portfolio["margin_used"] += margin_required
 
-                # Increase cash by proceeds, then subtract the required margin
                 self.portfolio["cash"] += proceeds
                 self.portfolio["cash"] -= margin_required
                 return quantity
             else:
-                # Calculate maximum shortable quantity
                 if self.margin_ratio > 0:
                     max_quantity = int(self.portfolio["cash"] / (current_price * self.margin_ratio))
                 else:
@@ -236,7 +226,6 @@ class Backtester:
                 position["short_margin_used"] -= margin_to_release
                 self.portfolio["margin_used"] -= margin_to_release
 
-                # Pay the cost to cover, but get back the released margin
                 self.portfolio["cash"] += margin_to_release
                 self.portfolio["cash"] -= cover_cost
 
@@ -257,19 +246,16 @@ class Backtester:
           - market value of long positions
           - unrealized gains/losses for short positions
         """
-        total_value = self.portfolio["cash"]
+        total_value = self.portfolio["cash"] + self.portfolio["margin_used"]
 
         for ticker in self.tickers:
             position = self.portfolio["positions"][ticker]
             price = current_prices[ticker]
 
-            # Long position value
             long_value = position["long"] * price
             total_value += long_value
 
-            # Short position unrealized PnL = short_shares * (short_cost_basis - current_price)
-            if position["short"] > 0:
-                total_value += position["short"] * (position["short_cost_basis"] - price)
+            total_value -= position["short"] * price
 
         return total_value
 
@@ -277,23 +263,18 @@ class Backtester:
         """Pre-fetch all data needed for the backtest period."""
         print("\nPre-fetching data for the entire backtest period...")
 
-        # Convert end_date string to datetime, fetch up to 1 year before
         end_date_dt = datetime.strptime(self.end_date, "%Y-%m-%d")
         start_date_dt = end_date_dt - relativedelta(years=1)
         start_date_str = start_date_dt.strftime("%Y-%m-%d")
 
         for ticker in self.tickers:
-            # Fetch price data for the entire period, plus 1 year
             get_prices(ticker, start_date_str, self.end_date, is_crypto=self.is_crypto)
 
-            # Fetch financial metrics
             get_financial_metrics(ticker, self.end_date, limit=10, is_crypto=self.is_crypto)
 
-            # Fetch insider trades (not applicable for crypto but keeps interface consistent)
             if not self.is_crypto:
                 get_insider_trades(ticker, self.end_date, start_date=self.start_date, limit=1000)
 
-            # Fetch company news
             get_company_news(ticker, self.end_date, start_date=self.start_date, limit=1000, is_crypto=self.is_crypto)
 
         print("Data pre-fetch complete.")
@@ -310,7 +291,6 @@ class Backtester:
             return {"action": "hold", "quantity": 0}
 
     def run_backtest(self):
-        # Pre-fetch all data at the start
         self.prefetch_data()
 
         dates = pd.date_range(self.start_date, self.end_date, freq="B")
@@ -326,7 +306,6 @@ class Backtester:
 
         print("\nStarting backtest...")
 
-        # Initialize portfolio values list with initial capital
         if len(dates) > 0:
             self.portfolio_values = [{"Date": dates[0], "Portfolio Value": self.initial_capital}]
         else:
@@ -337,24 +316,18 @@ class Backtester:
             current_date_str = current_date.strftime("%Y-%m-%d")
             previous_date_str = (current_date - timedelta(days=1)).strftime("%Y-%m-%d")
 
-            # Skip if there's no prior day to look back (i.e., first date in the range)
             if lookback_start == current_date_str:
                 continue
 
-            # Get current prices for all tickers
             try:
                 current_prices = {
                     ticker: get_price_data(ticker, previous_date_str, current_date_str).iloc[-1]["close"]
                     for ticker in self.tickers
                 }
             except Exception:
-                # If data is missing or there's an API error, skip this day
                 print(f"Error fetching prices between {previous_date_str} and {current_date_str}")
                 continue
 
-            # ---------------------------------------------------------------
-            # 1) Execute the agent's trades
-            # ---------------------------------------------------------------
             output = self.agent(
                 tickers=self.tickers,
                 start_date=lookback_start,
@@ -367,7 +340,6 @@ class Backtester:
             decisions = output["decisions"]
             analyst_signals = output["analyst_signals"]
 
-            # Execute trades for each ticker
             executed_trades = {}
             for ticker in self.tickers:
                 decision = decisions.get(ticker, {"action": "hold", "quantity": 0})
@@ -376,13 +348,8 @@ class Backtester:
                 executed_quantity = self.execute_trade(ticker, action, quantity, current_prices[ticker])
                 executed_trades[ticker] = executed_quantity
 
-            # ---------------------------------------------------------------
-            # 2) Now that trades have executed trades, recalculate the final
-            #    portfolio value for this day.
-            # ---------------------------------------------------------------
             total_value = self.calculate_portfolio_value(current_prices)
 
-            # Also compute long/short exposures for final post‐trade state
             long_exposure = sum(
                 self.portfolio["positions"][t]["long"] * current_prices[t]
                 for t in self.tickers
@@ -392,14 +359,12 @@ class Backtester:
                 for t in self.tickers
             )
 
-            # Calculate gross and net exposures
             gross_exposure = long_exposure + short_exposure
             net_exposure = long_exposure - short_exposure
             long_short_ratio = (
                 long_exposure / short_exposure if short_exposure > 1e-9 else float('inf')
             )
 
-            # Track each day's portfolio value in self.portfolio_values
             self.portfolio_values.append({
                 "Date": current_date,
                 "Portfolio Value": total_value,
@@ -410,12 +375,8 @@ class Backtester:
                 "Long/Short Ratio": long_short_ratio
             })
 
-            # ---------------------------------------------------------------
-            # 3) Build the table rows to display
-            # ---------------------------------------------------------------
             date_rows = []
 
-            # For each ticker, record signals/trades
             for ticker in self.tickers:
                 ticker_signals = {}
                 for agent_name, signals in analyst_signals.items():
@@ -426,17 +387,14 @@ class Backtester:
                 bearish_count = len([s for s in ticker_signals.values() if s.get("signal", "").lower() == "bearish"])
                 neutral_count = len([s for s in ticker_signals.values() if s.get("signal", "").lower() == "neutral"])
 
-                # Calculate net position value
                 pos = self.portfolio["positions"][ticker]
                 long_val = pos["long"] * current_prices[ticker]
                 short_val = pos["short"] * current_prices[ticker]
                 net_position_value = long_val - short_val
 
-                # Get the action and quantity from the decisions
                 action = decisions.get(ticker, {}).get("action", "hold")
                 quantity = executed_trades.get(ticker, 0)
                 
-                # Append the agent action to the table rows
                 date_rows.append(
                     format_backtest_row(
                         date=current_date_str,
@@ -444,26 +402,15 @@ class Backtester:
                         action=action,
                         quantity=quantity,
                         price=current_prices[ticker],
-                        shares_owned=pos["long"] - pos["short"],  # net shares
+                        shares_owned=pos["long"] - pos["short"],
                         position_value=net_position_value,
                         bullish_count=bullish_count,
                         bearish_count=bearish_count,
                         neutral_count=neutral_count,
                     )
                 )
-            # ---------------------------------------------------------------
-            # 4) Calculate performance summary metrics
-            # ---------------------------------------------------------------
-            total_realized_gains = sum(
-                self.portfolio["realized_gains"][t]["long"] +
-                self.portfolio["realized_gains"][t]["short"]
-                for t in self.tickers
-            )
+            portfolio_return = (total_value / self.initial_capital - 1) * 100
 
-            # Calculate cumulative return vs. initial capital
-            portfolio_return = ((total_value + total_realized_gains) / self.initial_capital - 1) * 100
-
-            # Add summary row for this day
             date_rows.append(
                 format_backtest_row(
                     date=current_date_str,
@@ -490,7 +437,6 @@ class Backtester:
             table_rows.extend(date_rows)
             print_backtest_results(table_rows)
 
-            # Update performance metrics if we have enough data
             if len(self.portfolio_values) > 3:
                 self._update_performance_metrics(performance_metrics)
 
@@ -503,21 +449,18 @@ class Backtester:
         clean_returns = values_df["Daily Return"].dropna()
 
         if len(clean_returns) < 2:
-            return  # not enough data points
+            return
 
-        # Assumes 252 trading days/year
         daily_risk_free_rate = 0.0434 / 252
         excess_returns = clean_returns - daily_risk_free_rate
         mean_excess_return = excess_returns.mean()
         std_excess_return = excess_returns.std()
 
-        # Sharpe ratio
         if std_excess_return > 1e-12:
             performance_metrics["sharpe_ratio"] = np.sqrt(252) * (mean_excess_return / std_excess_return)
         else:
             performance_metrics["sharpe_ratio"] = 0.0
 
-        # Sortino ratio
         negative_returns = excess_returns[excess_returns < 0]
         if len(negative_returns) > 0:
             downside_std = negative_returns.std()
@@ -528,7 +471,6 @@ class Backtester:
         else:
             performance_metrics["sortino_ratio"] = float('inf') if mean_excess_return > 0 else 0
 
-        # Maximum drawdown
         rolling_max = values_df["Portfolio Value"].cummax()
         drawdown = (values_df["Portfolio Value"] - rolling_max) / rolling_max
         performance_metrics["max_drawdown"] = drawdown.min() * 100
@@ -554,7 +496,6 @@ class Backtester:
         print(f"Total Return: {Fore.GREEN if total_return >= 0 else Fore.RED}{total_return:.2f}%{Style.RESET_ALL}")
         print(f"Total Realized Gains/Losses: {Fore.GREEN if total_realized_gains >= 0 else Fore.RED}${total_realized_gains:,.2f}{Style.RESET_ALL}")
 
-        # Plot the portfolio value over time
         plt.figure(figsize=(12, 6))
         plt.plot(performance_df.index, performance_df["Portfolio Value"], color="blue")
         plt.title("Portfolio Value Over Time")
@@ -563,20 +504,17 @@ class Backtester:
         plt.grid(True)
         plt.show()
 
-        # Compute daily returns
         performance_df["Daily Return"] = performance_df["Portfolio Value"].pct_change().fillna(0)
-        daily_rf = 0.0434 / 252  # daily risk-free rate
+        daily_rf = 0.0434 / 252
         mean_daily_return = performance_df["Daily Return"].mean()
         std_daily_return = performance_df["Daily Return"].std()
 
-        # Annualized Sharpe Ratio
         if std_daily_return != 0:
             annualized_sharpe = np.sqrt(252) * ((mean_daily_return - daily_rf) / std_daily_return)
         else:
             annualized_sharpe = 0
         print(f"\nSharpe Ratio: {Fore.YELLOW}{annualized_sharpe:.2f}{Style.RESET_ALL}")
 
-        # Max Drawdown
         rolling_max = performance_df["Portfolio Value"].cummax()
         drawdown = (performance_df["Portfolio Value"] - rolling_max) / rolling_max
         max_drawdown = drawdown.min()
@@ -586,13 +524,11 @@ class Backtester:
         else:
             print(f"Maximum Drawdown: {Fore.RED}0.00%{Style.RESET_ALL}")
 
-        # Win Rate
         winning_days = len(performance_df[performance_df["Daily Return"] > 0])
         total_days = max(len(performance_df) - 1, 1)
         win_rate = (winning_days / total_days) * 100
         print(f"Win Rate: {Fore.GREEN}{win_rate:.2f}%{Style.RESET_ALL}")
 
-        # Average Win/Loss Ratio
         positive_returns = performance_df[performance_df["Daily Return"] > 0]["Daily Return"]
         negative_returns = performance_df[performance_df["Daily Return"] < 0]["Daily Return"]
         avg_win = positive_returns.mean() if not positive_returns.empty else 0
@@ -603,7 +539,6 @@ class Backtester:
             win_loss_ratio = float('inf') if avg_win > 0 else 0
         print(f"Win/Loss Ratio: {Fore.GREEN}{win_loss_ratio:.2f}{Style.RESET_ALL}")
 
-        # Maximum Consecutive Wins / Losses
         returns_binary = (performance_df["Daily Return"] > 0).astype(int)
         if len(returns_binary) > 0:
             max_consecutive_wins = max((len(list(g)) for k, g in itertools.groupby(returns_binary) if k == 1), default=0)
@@ -618,7 +553,6 @@ class Backtester:
         return performance_df
 
 
-### 4. Run the Backtest #####
 if __name__ == "__main__":
     import argparse
 
@@ -650,8 +584,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--margin-requirement",
         type=float,
-        default=0.0,
-        help="Margin ratio for short positions, e.g. 0.5 for 50% (default: 0.0)",
+        default=0.5,
+        help="Margin ratio for short positions, e.g. 0.5 for 50% (default: 0.5)",
     )
     parser.add_argument(
         "--crypto",
@@ -661,15 +595,12 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    # Parse tickers from comma-separated string
     tickers = [ticker.strip() for ticker in args.tickers.split(",")] if args.tickers else []
     
-    # If crypto mode is enabled, append USD suffix to tickers if not already present
     if args.crypto:
         tickers = [ticker if ("-USD" in ticker.upper() or "/USD" in ticker.upper()) 
                   else f"{ticker}-USD" for ticker in tickers]
 
-    # Choose analysts
     selected_analysts = None
     choices = questionary.checkbox(
         "Use the Space bar to select/unselect analysts.",
@@ -696,7 +627,6 @@ if __name__ == "__main__":
             f"{', '.join(Fore.GREEN + choice.title().replace('_', ' ') + Style.RESET_ALL for choice in choices)}"
         )
 
-    # Select LLM model
     model_choice = questionary.select(
         "Select your LLM model:",
         choices=[questionary.Choice(display, value=value) for display, value, _ in LLM_ORDER],
@@ -720,7 +650,6 @@ if __name__ == "__main__":
             model_provider = "Unknown"
             print(f"\nSelected model: {Fore.GREEN + Style.BRIGHT}{model_choice}{Style.RESET_ALL}\n")
 
-    # Create and run the backtester
     backtester = Backtester(
         agent=run_hedge_fund,
         tickers=tickers,

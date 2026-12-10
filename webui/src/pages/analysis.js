@@ -5,15 +5,13 @@ import { runAnalysis } from '../utils/api';
 
 // Sample data
 const modelOptions = [
-  { label: '[anthropic] claude-3.5-sonnet', value: 'claude-3-5-sonnet-latest' },
-  { label: '[anthropic] claude-3.7-sonnet', value: 'claude-3-7-sonnet-latest' },
-  { label: '[groq] deepseek-r1 70b', value: 'deepseek-r1-distill-llama-70b' },
-  { label: '[groq] llama-3.3 70b', value: 'llama-3.3-70b-versatile' },
-  { label: '[openai] gpt-4o', value: 'gpt-4o' },
-  { label: '[openai] gpt-4o-mini', value: 'gpt-4o-mini' },
-  { label: '[openai] o1', value: 'o1' },
-  { label: '[openai] o3-mini', value: 'o3-mini' },
-  { label: '[gemini] gemini-2.0-flash', value: 'gemini-2.0-flash' },
+  { label: '[anthropic] claude-haiku-5.5', value: 'claude-haiku-5-5' },
+  { label: '[anthropic] claude-sonnet-5.5', value: 'claude-sonnet-5-5' },
+  { label: '[anthropic] claude-opus-5.5', value: 'claude-opus-5-5' },
+  { label: '[groq] gpt-oss 120b', value: 'openai/gpt-oss-120b' },
+  { label: '[openai] gpt-6-sol', value: 'gpt-6-sol' },
+  { label: '[openai] gpt-6-astra', value: 'gpt-6-astra' },
+  { label: '[gemini] gemini-3.8-flash', value: 'gemini-3.8-flash' },
 ];
 
 const analystOptions = [
@@ -215,19 +213,8 @@ export default function Analysis() {
               };
             });
           } else {
-            // Create fake results as fallback
-            ticker_list.forEach(ticker => {
-              formattedResults.signals[ticker] = {
-                overallSignal: 'neutral',
-                confidence: 70,
-                analysts: selectedAnalysts.map(analyst => ({
-                  name: analyst.label,
-                  signal: Math.random() > 0.5 ? 'bullish' : 'bearish',
-                  confidence: 70,
-                  reasoning: `Analysis for ${ticker} by ${analyst.label} (fallback data)`
-                }))
-              };
-            });
+            setAnalysisError('The server returned no analysis. Check the API server log.');
+            return;
           }
           
           setAnalysisResults(formattedResults);
@@ -239,32 +226,7 @@ export default function Analysis() {
         
         // Don't hide the progress view, just show the error
         setAnalysisError(`Error: ${error.message}. Check console for details.`);
-        
-        // Create fake/fallback results after error for testing
-        setTimeout(() => {
-          const fallbackResults = {
-            tickers: ticker_list,
-            date: new Date().toISOString().split('T')[0],
-            signals: {}
-          };
-          
-          ticker_list.forEach(ticker => {
-            fallbackResults.signals[ticker] = {
-              overallSignal: 'neutral',
-              confidence: 50,
-              analysts: selectedAnalysts.map(analyst => ({
-                name: analyst.label,
-                signal: 'neutral',
-                confidence: 50,
-                reasoning: `ERROR FALLBACK: Analysis for ${ticker} by ${analyst.label}`
-              }))
-            };
-          });
-          
-          setIsAnalyzing(false);
-          setAnalysisResults(fallbackResults);
-          setActiveStep(3);
-        }, 5000);
+        setIsAnalyzing(false);
       });
     }
   };

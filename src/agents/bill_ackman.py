@@ -29,11 +29,9 @@ def bill_ackman_agent(state: AgentState):
     
     for ticker in tickers:
         progress.update_status("bill_ackman_agent", ticker, "Fetching financial metrics")
-        # You can adjust these parameters (period="annual"/"ttm", limit=5/10, etc.)
         metrics = get_financial_metrics(ticker, end_date, period="annual", limit=5)
         
         progress.update_status("bill_ackman_agent", ticker, "Gathering financial line items")
-        # Request multiple periods of data (annual or TTM) for a more robust long-term view.
         financial_line_items = search_line_items(
             ticker,
             [
@@ -47,8 +45,8 @@ def bill_ackman_agent(state: AgentState):
                 "outstanding_shares"
             ],
             end_date,
-            period="annual",  # or "ttm" if you prefer trailing 12 months
-            limit=5           # fetch up to 5 annual periods (or more if needed)
+            period="annual",
+            limit=5
         )
         
         progress.update_status("bill_ackman_agent", ticker, "Getting market cap")
@@ -63,11 +61,9 @@ def bill_ackman_agent(state: AgentState):
         progress.update_status("bill_ackman_agent", ticker, "Calculating intrinsic value & margin of safety")
         valuation_analysis = analyze_valuation(financial_line_items, market_cap)
         
-        # Combine partial scores or signals
         total_score = quality_analysis["score"] + balance_sheet_analysis["score"] + valuation_analysis["score"]
-        max_possible_score = 15  # Adjust weighting as desired
+        max_possible_score = 15
         
-        # Generate a simple buy/hold/sell (bullish/neutral/bearish) signal
         if total_score >= 0.7 * max_possible_score:
             signal = "bullish"
         elif total_score <= 0.3 * max_possible_score:
@@ -100,17 +96,14 @@ def bill_ackman_agent(state: AgentState):
         
         progress.update_status("bill_ackman_agent", ticker, "Done")
     
-    # Wrap results in a single message for the chain
     message = HumanMessage(
         content=json.dumps(ackman_analysis),
         name="bill_ackman_agent"
     )
     
-    # Show reasoning if requested
     if state["metadata"]["show_reasoning"]:
         show_agent_reasoning(ackman_analysis, "Bill Ackman Agent")
     
-    # Add signals to the overall state
     state["data"]["analyst_signals"]["bill_ackman_agent"] = ackman_analysis
 
     return {
@@ -133,15 +126,12 @@ def analyze_business_quality(metrics: list, financial_line_items: list) -> dict:
             "details": "Insufficient data to analyze business quality"
         }
     
-    # 1. Multi-period revenue growth analysis
     revenues = [item.revenue for item in financial_line_items if item.revenue is not None]
     if len(revenues) >= 2:
-        # Check if overall revenue grew from first to last
         initial, final = revenues[0], revenues[-1]
         if initial and final and final > initial:
-            # Simple growth rate
             growth_rate = (final - initial) / abs(initial)
-            if growth_rate > 0.5:  # e.g., 50% growth over the available time
+            if growth_rate > 0.5:
                 score += 2
                 details.append(f"Revenue grew by {(growth_rate*100):.1f}% over the full period.")
             else:
@@ -152,13 +142,10 @@ def analyze_business_quality(metrics: list, financial_line_items: list) -> dict:
     else:
         details.append("Not enough revenue data for multi-period trend.")
     
-    # 2. Operating margin and free cash flow consistency
-    # We'll check if operating_margin or free_cash_flow are consistently positive/improving
     fcf_vals = [item.free_cash_flow for item in financial_line_items if hasattr(item, 'free_cash_flow') and item.free_cash_flow is not None]
     op_margin_vals = [item.operating_margin for item in financial_line_items if hasattr(item, 'operating_margin') and item.operating_margin is not None]
     
     if op_margin_vals:
-        # Check if the majority of operating margins are > 15%
         above_15 = sum(1 for m in op_margin_vals if m > 0.15)
         if above_15 >= (len(op_margin_vals) // 2 + 1):
             score += 2
@@ -169,7 +156,6 @@ def analyze_business_quality(metrics: list, financial_line_items: list) -> dict:
         details.append("No operating margin data across periods.")
     
     if fcf_vals:
-        # Check if free cash flow is positive in most periods
         positive_fcf_count = sum(1 for f in fcf_vals if f > 0)
         if positive_fcf_count >= (len(fcf_vals) // 2 + 1):
             score += 1
@@ -179,8 +165,6 @@ def analyze_business_quality(metrics: list, financial_line_items: list) -> dict:
     else:
         details.append("No free cash flow data across periods.")
     
-    # 3. Return on Equity (ROE) check from the latest metrics
-    # (If you want multi-period ROE, you'd need that in financial_line_items as well.)
     latest_metrics = metrics[0]
     if latest_metrics.return_on_equity and latest_metrics.return_on_equity > 0.15:
         score += 2
@@ -211,12 +195,9 @@ def analyze_financial_discipline(metrics: list, financial_line_items: list) -> d
             "details": "Insufficient data to analyze financial discipline"
         }
     
-    # 1. Multi-period debt ratio or debt_to_equity
-    # Check if the company's leverage is stable or improving
     debt_to_equity_vals = [item.debt_to_equity for item in financial_line_items 
                           if hasattr(item, 'debt_to_equity') and item.debt_to_equity is not None]
     
-    # If we have multi-year data, see if D/E ratio has gone down or stayed <1 across most periods
     if debt_to_equity_vals:
         below_one_count = sum(1 for d in debt_to_equity_vals if d < 1.0)
         if below_one_count >= (len(debt_to_equity_vals) // 2 + 1):
@@ -225,7 +206,6 @@ def analyze_financial_discipline(metrics: list, financial_line_items: list) -> d
         else:
             details.append("Debt-to-equity >= 1.0 in many periods.")
     else:
-        # Fallback to total_liabilities/total_assets if D/E not available
         liab_to_assets = []
         for item in financial_line_items:
             if item.total_liabilities and item.total_assets and item.total_assets > 0:
@@ -241,11 +221,8 @@ def analyze_financial_discipline(metrics: list, financial_line_items: list) -> d
         else:
             details.append("No consistent leverage ratio data available.")
     
-    # 2. Capital allocation approach (dividends + share counts)
-    # If the company paid dividends or reduced share count over time, it may reflect discipline
     dividends_list = [item.dividends_and_other_cash_distributions for item in financial_line_items if item.dividends_and_other_cash_distributions is not None]
     if dividends_list:
-        # Check if dividends were paid (i.e., negative outflows to shareholders) in most periods
         paying_dividends_count = sum(1 for d in dividends_list if d < 0)
         if paying_dividends_count >= (len(dividends_list) // 2 + 1):
             score += 1
@@ -255,8 +232,6 @@ def analyze_financial_discipline(metrics: list, financial_line_items: list) -> d
     else:
         details.append("No dividend data found across periods.")
     
-    # Check for decreasing share count (simple approach):
-    # We can compare first vs last if we have at least two data points
     shares = [item.outstanding_shares for item in financial_line_items if item.outstanding_shares is not None]
     if len(shares) >= 2:
         if shares[-1] < shares[0]:
@@ -286,11 +261,9 @@ def analyze_valuation(financial_line_items: list, market_cap: float) -> dict:
             "details": "Insufficient data to perform valuation"
         }
     
-    # Example: use the most recent item for FCF
-    latest = financial_line_items[-1]  # the last one is presumably the most recent
+    latest = financial_line_items[-1]
     fcf = latest.free_cash_flow if latest.free_cash_flow else 0
     
-    # For demonstration, let's do a naive approach:
     growth_rate = 0.06
     discount_rate = 0.10
     terminal_multiple = 15
@@ -309,12 +282,10 @@ def analyze_valuation(financial_line_items: list, market_cap: float) -> dict:
         pv = future_fcf / ((1 + discount_rate) ** year)
         present_value += pv
     
-    # Terminal Value
     terminal_value = (fcf * (1 + growth_rate) ** projection_years * terminal_multiple) \
                      / ((1 + discount_rate) ** projection_years)
     intrinsic_value = present_value + terminal_value
     
-    # Compare with market cap => margin of safety
     margin_of_safety = (intrinsic_value - market_cap) / market_cap
     
     score = 0

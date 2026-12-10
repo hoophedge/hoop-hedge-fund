@@ -6,20 +6,17 @@ import json
 from tools.api import get_financial_metrics
 
 
-##### Fundamental Agent #####
 def fundamentals_agent(state: AgentState):
     """Analyzes fundamental data and generates trading signals for multiple tickers."""
     data = state["data"]
     end_date = data["end_date"]
     tickers = data["tickers"]
 
-    # Initialize fundamental analysis for each ticker
     fundamental_analysis = {}
 
     for ticker in tickers:
         progress.update_status("fundamentals_agent", ticker, "Fetching financial metrics")
 
-        # Get the financial metrics
         financial_metrics = get_financial_metrics(
             ticker=ticker,
             end_date=end_date,
@@ -31,23 +28,20 @@ def fundamentals_agent(state: AgentState):
             progress.update_status("fundamentals_agent", ticker, "Failed: No financial metrics found")
             continue
 
-        # Pull the most recent financial metrics
         metrics = financial_metrics[0]
 
-        # Initialize signals list for different fundamental aspects
         signals = []
         reasoning = {}
 
         progress.update_status("fundamentals_agent", ticker, "Analyzing profitability")
-        # 1. Profitability Analysis
         return_on_equity = metrics.return_on_equity
         net_margin = metrics.net_margin
         operating_margin = metrics.operating_margin
 
         thresholds = [
-            (return_on_equity, 0.15),  # Strong ROE above 15%
-            (net_margin, 0.20),  # Healthy profit margins
-            (operating_margin, 0.15),  # Strong operating efficiency
+            (return_on_equity, 0.15),
+            (net_margin, 0.20),
+            (operating_margin, 0.15),
         ]
         profitability_score = sum(metric is not None and metric > threshold for metric, threshold in thresholds)
 
@@ -58,15 +52,14 @@ def fundamentals_agent(state: AgentState):
         }
 
         progress.update_status("fundamentals_agent", ticker, "Analyzing growth")
-        # 2. Growth Analysis
         revenue_growth = metrics.revenue_growth
         earnings_growth = metrics.earnings_growth
         book_value_growth = metrics.book_value_growth
 
         thresholds = [
-            (revenue_growth, 0.10),  # 10% revenue growth
-            (earnings_growth, 0.10),  # 10% earnings growth
-            (book_value_growth, 0.10),  # 10% book value growth
+            (revenue_growth, 0.10),
+            (earnings_growth, 0.10),
+            (book_value_growth, 0.10),
         ]
         growth_score = sum(metric is not None and metric > threshold for metric, threshold in thresholds)
 
@@ -77,18 +70,17 @@ def fundamentals_agent(state: AgentState):
         }
 
         progress.update_status("fundamentals_agent", ticker, "Analyzing financial health")
-        # 3. Financial Health
         current_ratio = metrics.current_ratio
         debt_to_equity = metrics.debt_to_equity
         free_cash_flow_per_share = metrics.free_cash_flow_per_share
         earnings_per_share = metrics.earnings_per_share
 
         health_score = 0
-        if current_ratio and current_ratio > 1.5:  # Strong liquidity
+        if current_ratio and current_ratio > 1.5:
             health_score += 1
-        if debt_to_equity and debt_to_equity < 0.5:  # Conservative debt levels
+        if debt_to_equity and debt_to_equity < 0.5:
             health_score += 1
-        if free_cash_flow_per_share and earnings_per_share and free_cash_flow_per_share > earnings_per_share * 0.8:  # Strong FCF conversion
+        if free_cash_flow_per_share and earnings_per_share and free_cash_flow_per_share > earnings_per_share * 0.8:
             health_score += 1
 
         signals.append("bullish" if health_score >= 2 else "bearish" if health_score == 0 else "neutral")
@@ -98,26 +90,25 @@ def fundamentals_agent(state: AgentState):
         }
 
         progress.update_status("fundamentals_agent", ticker, "Analyzing valuation ratios")
-        # 4. Price to X ratios
         pe_ratio = metrics.price_to_earnings_ratio
         pb_ratio = metrics.price_to_book_ratio
         ps_ratio = metrics.price_to_sales_ratio
 
         thresholds = [
-            (pe_ratio, 25),  # Reasonable P/E ratio
-            (pb_ratio, 3),  # Reasonable P/B ratio
-            (ps_ratio, 5),  # Reasonable P/S ratio
+            (pe_ratio, 25),
+            (pb_ratio, 3),
+            (ps_ratio, 5),
         ]
         price_ratio_score = sum(metric is not None and metric > threshold for metric, threshold in thresholds)
 
-        signals.append("bullish" if price_ratio_score >= 2 else "bearish" if price_ratio_score == 0 else "neutral")
+        has_ratios = any(metric is not None for metric, _ in thresholds)
+        signals.append("neutral" if not has_ratios else "bearish" if price_ratio_score >= 2 else "bullish" if price_ratio_score == 0 else "neutral")
         reasoning["price_ratios_signal"] = {
             "signal": signals[3],
             "details": (f"P/E: {pe_ratio:.2f}" if pe_ratio else "P/E: N/A") + ", " + (f"P/B: {pb_ratio:.2f}" if pb_ratio else "P/B: N/A") + ", " + (f"P/S: {ps_ratio:.2f}" if ps_ratio else "P/S: N/A"),
         }
 
         progress.update_status("fundamentals_agent", ticker, "Calculating final signal")
-        # Determine overall signal
         bullish_signals = signals.count("bullish")
         bearish_signals = signals.count("bearish")
 
@@ -128,7 +119,6 @@ def fundamentals_agent(state: AgentState):
         else:
             overall_signal = "neutral"
 
-        # Calculate confidence level
         total_signals = len(signals)
         confidence = round(max(bullish_signals, bearish_signals) / total_signals, 2) * 100
 
@@ -140,17 +130,14 @@ def fundamentals_agent(state: AgentState):
 
         progress.update_status("fundamentals_agent", ticker, "Done")
 
-    # Create the fundamental analysis message
     message = HumanMessage(
         content=json.dumps(fundamental_analysis),
         name="fundamentals_agent",
     )
 
-    # Print the reasoning if the flag is set
     if state["metadata"]["show_reasoning"]:
         show_agent_reasoning(fundamental_analysis, "Fundamental Analysis Agent")
 
-    # Add the signal to the analyst_signals list
     state["data"]["analyst_signals"]["fundamentals_agent"] = fundamental_analysis
 
     return {
