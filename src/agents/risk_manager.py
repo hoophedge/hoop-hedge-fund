@@ -2,7 +2,10 @@ from langchain_core.messages import HumanMessage
 from graph.state import AgentState, show_agent_reasoning
 from utils.progress import progress
 from tools.api import get_prices, prices_to_df
+from tools.macro import get_risk_regime
 import json
+
+POSITION_LIMIT_FRACTION = 0.20
 
 
 def risk_management_agent(state: AgentState):
@@ -13,6 +16,7 @@ def risk_management_agent(state: AgentState):
 
     risk_analysis = {}
     current_prices = {}
+    risk_regime = get_risk_regime(data["end_date"])
 
     for ticker in tickers:
         progress.update_status("risk_management_agent", ticker, "Analyzing price data")
@@ -41,7 +45,7 @@ def risk_management_agent(state: AgentState):
             p.get("long", 0) * p.get("long_cost_basis", 0.0) for p in positions.values()
         )
 
-        position_limit = total_portfolio_value * 0.20
+        position_limit = total_portfolio_value * POSITION_LIMIT_FRACTION * risk_regime["position_scale"]
 
         remaining_position_limit = position_limit - current_position_value
 
@@ -56,6 +60,7 @@ def risk_management_agent(state: AgentState):
                 "position_limit": float(position_limit),
                 "remaining_limit": float(remaining_position_limit),
                 "available_cash": float(portfolio.get("cash", 0)),
+                "risk_regime": risk_regime,
             },
         }
 

@@ -635,6 +635,20 @@ def run_hedge_fund_for_web(
                 if f"{analyst_name}_confidence" in analysis["signals"]:
                     analysis["signals"]["confidence"] = analysis["signals"][f"{analyst_name}_confidence"]
 
+    from main import record_run
+
+    record_run(
+        {
+            "decisions": state["data"].get("portfolio_decision") or {},
+            "analyst_signals": state["data"].get("analyst_signals", {}),
+        },
+        tickers,
+        initial_state["data"]["start_date"],
+        initial_state["data"]["end_date"],
+        model_name,
+        is_crypto,
+    )
+
     broadcast_log("Analysis completed successfully", "success")
     return result
 

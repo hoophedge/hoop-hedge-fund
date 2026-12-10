@@ -54,7 +54,8 @@ that need no model.
 | **Technical analyst** | Trend, momentum, mean reversion and volatility in the price history. | No |
 | **Fundamentals analyst** | Profitability, growth and financial health ratios. | No |
 | **Valuation analyst** | Intrinsic value from discounted cash flow and owner earnings. | No |
-| **Sentiment analyst** | Insider trades and news headlines. | No |
+| **Sentiment analyst** | Insider purchases, heavy insider selling and news headlines. | No |
+| **Event signals** | Several insiders buying within 90 days, and the drift after an earnings surprise. | No |
 
 The **round table** option makes the analysts debate each other's signals
 before the portfolio manager decides.
@@ -96,6 +97,25 @@ poetry run python src/main.py --tickers BTC,ETH --crypto
 poetry run python src/backtester.py --tickers AAPL --start-date 2026-01-01 --end-date 2026-06-30
 ```
 
+### Scorecard
+
+Every run saves each analyst's signal and the portfolio manager's decision to
+`forecasts.csv` in `~/.hoop-hedge-fund`. The scorecard grades those calls
+against the S&P 500 once enough time has passed:
+
+```bash
+# Calls from live runs, graded 63 trading days later
+poetry run python src/scorecard.py
+
+# A shorter horizon, including runs on past dates
+poetry run python src/scorecard.py --horizon 21 --all
+```
+
+Runs on past dates are left out by default, because the model may remember
+what happened. Each live run also saves that day's analyst estimates and
+option figures to `snapshots.csv`, since Yahoo keeps no history of them.
+After a run, a "Data check" block lists any input that came back empty.
+
 The program asks which analysts and which model to use. `--start-date` and
 `--end-date` take `YYYY-MM-DD`. `--initial-cash` sets the starting cash for
 `main.py`, and `--initial-capital` does the same for the backtester.
@@ -130,6 +150,8 @@ Set these in `.env`. Only one model provider key is required.
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` | The WallStreetBets analyst. | No |
 | `STOCKDATA_API_KEY`, `FINNHUB_API_KEY`, `EODHD_API_KEY` | Backup price and news sources. | No |
 | `COINGECKO_API_KEY`, `CRYPTOCOMPARE_API_KEY` | Crypto metrics and news. | No |
+| `SEC_USER_AGENT` | The name sent to the SEC when looking up filing dates. Defaults to `hoop-hedge-fund`. | No |
+| `HOOP_HEDGE_FUND_HOME` | Where the forecast log and snapshots are kept. Defaults to `~/.hoop-hedge-fund`. | No |
 
 Prices and financial statements come from Yahoo Finance and need no key.
 Without the Alpha Vantage key, news and insider trades come from Yahoo Finance.
@@ -137,6 +159,11 @@ Congressional trades come from the House Clerk's public archive and need no key.
 The first run downloads a year of reports, which takes about a minute. Senate
 trades are not included. Short interest and option activity exist for the
 current date only, so backtests run without them.
+
+For a past date, a financial statement is used only if the SEC had received
+it by then (filing dates come from the SEC's public data, no key). The risk
+manager lowers the position limit when credit spreads from FRED are high or
+rising fast (no key).
 
 ## Models
 

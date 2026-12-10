@@ -188,3 +188,14 @@ def test_api_keys_stay_out_of_urls_and_error_text(monkeypatch, capsys):
         assert SECRET in params.values()
         assert timeout == api.REQUEST_TIMEOUT_SECONDS
     assert SECRET not in capsys.readouterr().out
+
+
+def test_statement_not_yet_filed_is_left_out_for_a_past_date(monkeypatch):
+    import pandas as pd
+    from tools import api
+
+    filed = {"2024-03-31": "2024-05-02", "2023-12-31": "2024-02-01"}
+    monkeypatch.setattr(api, "is_public", lambda ticker, period_end, as_of: filed[period_end] <= as_of)
+    dates = [pd.Timestamp("2024-03-31"), pd.Timestamp("2023-12-31"), pd.Timestamp("2024-06-30")]
+
+    assert api._filed_by("AAPL", dates, "2024-04-15") == [pd.Timestamp("2023-12-31")]

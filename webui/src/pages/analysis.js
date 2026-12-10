@@ -22,6 +22,7 @@ const analystOptions = [
   { label: 'Cathie Wood', value: 'cathie_wood_agent', description: 'Specializes in disruptive innovation and high-growth technology companies' },
   { label: 'Nancy Pelosi', value: 'nancy_pelosi_agent', description: 'Analyzes stocks with policy/regulatory advantages and asymmetric information opportunities' },
   { label: 'WSB', value: 'wsb_agent', description: 'Identifies meme stocks, short squeeze candidates, and momentum plays' },
+  { label: 'Event Signals', value: 'event_signals_agent', description: 'Insider cluster buying and the drift after an earnings surprise' },
   { label: 'Technical Analysis', value: 'technical_analyst_agent', description: 'Uses price patterns, trends, and indicators to generate trading signals' },
   { label: 'Fundamental Analysis', value: 'fundamentals_agent', description: 'Examines company fundamentals like profitability, growth, and financial health' },
   { label: 'Sentiment Analysis', value: 'sentiment_agent', description: 'Analyzes market sentiment from news and insider trading' },

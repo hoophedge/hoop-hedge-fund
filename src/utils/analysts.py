@@ -4,6 +4,7 @@ from agents.ben_graham import ben_graham_agent
 from agents.bill_ackman import bill_ackman_agent
 from agents.cathie_wood import cathie_wood_agent
 from agents.charlie_munger import charlie_munger_agent
+from agents.event_signals import event_signals_agent
 from agents.fundamentals import fundamentals_agent
 from agents.nancy_pelosi import nancy_pelosi_agent
 from agents.sentiment import sentiment_agent
@@ -67,6 +68,11 @@ ANALYST_CONFIG = {
         "display_name": "Valuation Analyst",
         "agent_func": valuation_agent,
         "order": 10,
+    },
+    "event_signals": {
+        "display_name": "Event Signals",
+        "agent_func": event_signals_agent,
+        "order": 11,
     },
 }
 

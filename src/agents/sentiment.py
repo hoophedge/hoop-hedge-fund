@@ -4,8 +4,12 @@ from utils.progress import progress
 import pandas as pd
 import numpy as np
 import json
+from datetime import datetime, timedelta
 
 from tools.api import get_insider_trades, get_company_news
+
+INSIDER_WINDOW_DAYS = 90
+HEAVY_SELLING_MIN_SELLERS = 3
 
 
 def sentiment_agent(state: AgentState):
@@ -19,16 +23,23 @@ def sentiment_agent(state: AgentState):
     for ticker in tickers:
         progress.update_status("sentiment_agent", ticker, "Fetching insider trades")
 
+        window_start = datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=INSIDER_WINDOW_DAYS)
         insider_trades = get_insider_trades(
             ticker=ticker,
             end_date=end_date,
+            start_date=window_start.strftime("%Y-%m-%d"),
             limit=1000,
         )
 
         progress.update_status("sentiment_agent", ticker, "Analyzing trading patterns")
 
-        transaction_shares = pd.Series([t.transaction_shares for t in insider_trades]).dropna()
-        insider_signals = np.where(transaction_shares < 0, "bearish", "bullish").tolist()
+        # Insiders sell for taxes, diversification and on pre-arranged plans, so a sale is no vote
+        # unless several of them sell and nobody buys. A purchase is always a vote.
+        purchases = [t for t in insider_trades if (t.transaction_shares or 0) > 0]
+        sales = [t for t in insider_trades if (t.transaction_shares or 0) < 0]
+        sellers = {t.name for t in sales}
+        is_heavy_selling = len(sellers) >= HEAVY_SELLING_MIN_SELLERS and not purchases
+        insider_signals = ["bullish"] * len(purchases) + ["bearish"] * (len(sellers) if is_heavy_selling else 0)
 
         progress.update_status("sentiment_agent", ticker, "Fetching company news")
 
@@ -61,7 +72,12 @@ def sentiment_agent(state: AgentState):
         confidence = 0
         if total_weighted_signals > 0:
             confidence = round(max(bullish_signals, bearish_signals) / total_weighted_signals, 2) * 100
-        reasoning = f"Weighted Bullish signals: {bullish_signals:.1f}, Weighted Bearish signals: {bearish_signals:.1f}"
+        reasoning = (
+            f"Weighted Bullish signals: {bullish_signals:.1f}, Weighted Bearish signals: {bearish_signals:.1f}. "
+            f"Insiders, last {INSIDER_WINDOW_DAYS} days: {len(purchases)} purchases, {len(sales)} sales by "
+            f"{len(sellers)} distinct sellers, "
+            f"{'counted as heavy selling' if is_heavy_selling else 'sales counted as no vote'}"
+        )
 
         sentiment_analysis[ticker] = {
             "signal": overall_signal,

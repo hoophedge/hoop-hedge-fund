@@ -10,6 +10,7 @@ from typing import List, Dict, Any, Optional
 from functools import lru_cache
 
 from data.cache import get_cache
+from tools.edgar import is_public
 from data.models import (
     CompanyNews,
     CompanyNewsResponse,
@@ -70,6 +71,15 @@ def _close_at(ticker: str, end_date: str) -> float | None:
     return max(prices, key=lambda price: price.time).close if prices else None
 
 
+def _filed_by(ticker: str, dates: list, end_date: str) -> list:
+    """Statement dates up to end_date. For a past date, statements the SEC had not yet received are left out."""
+    dates = [d for d in dates if d.strftime("%Y-%m-%d") <= end_date]
+    if _is_current(end_date):
+        return dates
+    # Unknown filing dates (not an SEC filer, SEC unreachable) keep the period-end rule.
+    return [d for d in dates if is_public(ticker, d.strftime("%Y-%m-%d"), end_date) is not False]
+
+
 def _market_cap_at(yf_ticker, ticker: str, end_date: str) -> float | None:
     """Market cap as of a past date: the share count last reported by then times the close, or None."""
     # Yahoo restates statement share counts for later splits, the same way it restates prices.
@@ -77,8 +87,8 @@ def _market_cap_at(yf_ticker, ticker: str, end_date: str) -> float | None:
         (date, shares)
         for sheet in (yf_ticker.quarterly_balance_sheet, yf_ticker.balance_sheet)
         if sheet is not None and not sheet.empty
-        for date in sheet.columns
-        if date.strftime("%Y-%m-%d") <= end_date and (shares := get_value_from_df(sheet, SHARE_COUNT_ROW, date))
+        for date in _filed_by(ticker, list(sheet.columns), end_date)
+        if (shares := get_value_from_df(sheet, SHARE_COUNT_ROW, date))
     ]
     close = _close_at(ticker, end_date) if counts else None
     return max(counts)[1] * close if close else None
@@ -188,6 +198,43 @@ def _insider_trades_from_yahoo(ticker: str) -> list[InsiderTrade]:
             )
         )
     return trades
+
+
+@lru_cache(maxsize=256)
+def _earnings_history(ticker: str) -> tuple[dict, ...]:
+    """Every announced quarter Yahoo lists for a ticker, newest first."""
+    # shortcut: Yahoo's default page is about 12 quarters, so runs dated further back get no earnings; ask for more rows if backtests go that far.
+    table = yf.Ticker(ticker).earnings_dates
+    if table is None or table.empty:
+        return ()
+
+    history = []
+    for announced, row in table.sort_index(ascending=False).iterrows():
+        estimate, reported, surprise = row.get("EPS Estimate"), row.get("Reported EPS"), row.get("Surprise(%)")
+        if pd.isna(reported):
+            continue
+        # Yahoo leaves the surprise blank on an exact match with the estimate.
+        if pd.isna(surprise) and not pd.isna(estimate) and estimate != 0:
+            surprise = (reported - estimate) / abs(estimate) * 100
+        history.append(
+            {
+                "date": announced.strftime("%Y-%m-%d"),
+                "eps_estimate": None if pd.isna(estimate) else float(estimate),
+                "reported_eps": float(reported),
+                "surprise_percent": None if pd.isna(surprise) else float(surprise),
+            }
+        )
+    return tuple(history)
+
+
+def get_earnings_surprises(ticker: str, end_date: str) -> list[dict]:
+    """Earnings announcements with a reported EPS dated on or before end_date, newest first."""
+    try:
+        history = _earnings_history(ticker)
+    except Exception as e:
+        print(f"Error fetching earnings dates for {ticker}: {type(e).__name__}")
+        return []
+    return [announcement for announcement in history if announcement["date"] <= end_date]
 
 
 def get_api_keys():
@@ -366,7 +413,7 @@ def get_financial_metrics(
         sorted_dates = sorted(all_dates, reverse=True)
 
         financial_metrics = []
-        sorted_dates = [d for d in sorted_dates if d.strftime("%Y-%m-%d") <= end_date]
+        sorted_dates = _filed_by(ticker, sorted_dates, end_date)
         is_current = _is_current(end_date)
         past_market_cap = None if is_current else _market_cap_at(yf_ticker, ticker, end_date)
         for i, date in enumerate(sorted_dates):
@@ -672,7 +719,7 @@ def search_line_items(
         sorted_dates = sorted(all_dates, reverse=True)
 
         result_items = []
-        sorted_dates = [d for d in sorted_dates if d.strftime("%Y-%m-%d") <= end_date]
+        sorted_dates = _filed_by(ticker, sorted_dates, end_date)
         for i, date in enumerate(sorted_dates):
             if i >= limit:
                 break
@@ -889,16 +936,17 @@ def get_insider_trades(
         alpha_vantage_key = os.environ.get("ALPHA_VANTAGE_API_KEY")
 
         if not alpha_vantage_key:
+            all_trades = _insider_trades_from_yahoo(ticker)
+            # Cache the whole table, not this call's window: the cache is read back for any other window.
+            if all_trades:
+                _cache.set_insider_trades(ticker, [trade.model_dump() for trade in all_trades])
             insider_trades = [
                 trade
-                for trade in _insider_trades_from_yahoo(ticker)
+                for trade in all_trades
                 if (start_date is None or trade.transaction_date >= start_date) and trade.transaction_date <= end_date
             ]
             insider_trades.sort(key=lambda x: x.transaction_date, reverse=True)
-            insider_trades = insider_trades[:limit]
-            if insider_trades:
-                _cache.set_insider_trades(ticker, [trade.model_dump() for trade in insider_trades])
-            return insider_trades
+            return insider_trades[:limit]
 
         response = requests.get(
             "https://www.alphavantage.co/query",

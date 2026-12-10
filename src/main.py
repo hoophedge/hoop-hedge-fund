@@ -19,6 +19,9 @@ from utils.display import print_trading_output
 from utils.analysts import ANALYST_ORDER, get_analyst_nodes
 from utils.progress import progress
 from llm.models import LLM_ORDER, get_model_info
+from scorecard import is_live, log_forecasts
+from tools.data_quality import check_inputs
+from tools.snapshots import save_snapshot
 
 import argparse
 from datetime import datetime
@@ -98,10 +101,12 @@ def run_hedge_fund(
                 portfolio_decision = {}
                 print(f"{Fore.RED}Warning: Could not find portfolio decisions in output{Style.RESET_ALL}")
 
-        return {
+        output = {
             "decisions": portfolio_decision,
             "analyst_signals": result["data"]["analyst_signals"],
         }
+        record_run(output, tickers, start_date, end_date, model_name, is_crypto)
+        return output
     except Exception as e:
         progress.stop()
         print(f"Error running hedge fund: {e}")
@@ -109,6 +114,39 @@ def run_hedge_fund(
 
         traceback.print_exc()
         raise
+
+
+_printed_findings = {}
+
+
+def record_run(output: dict, tickers: list[str], start_date: str, end_date: str, model_name: str, is_crypto: bool):
+    """Log the run's forecasts, report inputs that came back empty, and save today's snapshots. Never raises."""
+    try:
+        log_forecasts(output, end_date, model_name)
+    except Exception as e:
+        print(f"{Fore.YELLOW}Warning: could not log forecasts: {e}{Style.RESET_ALL}")
+
+    # The stock fetchers have nothing for crypto, so every check would fire.
+    if is_crypto:
+        return
+
+    for ticker in tickers:
+        try:
+            findings = check_inputs(ticker, end_date, start_date)
+            # A backtest calls this once a day; the same findings are printed once, not every day.
+            if findings and _printed_findings.get(ticker) != findings:
+                print(f"\n{Fore.YELLOW}Data check for {ticker} as of {end_date}:{Style.RESET_ALL}")
+                for finding in findings:
+                    print(f"  - {finding}")
+            _printed_findings[ticker] = findings
+        except Exception as e:
+            print(f"{Fore.YELLOW}Warning: data check failed for {ticker}: {e}{Style.RESET_ALL}")
+
+        if is_live(end_date):
+            try:
+                save_snapshot(ticker)
+            except Exception as e:
+                print(f"{Fore.YELLOW}Warning: could not save snapshot for {ticker}: {e}{Style.RESET_ALL}")
 
 
 def start(state: AgentState):
