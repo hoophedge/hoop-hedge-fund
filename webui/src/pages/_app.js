@@ -16,7 +16,7 @@ function MyApp({ Component, pageProps }) {
       <Head>
         <title>Hedge Fund AI</title>
         <meta name="description" content="AI-powered investment analysis platform" />
-        <link rel="icon" href="/favicon.ico" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         {/* Font links moved to _document.js */}
       </Head>
       <Layout>

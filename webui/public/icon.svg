@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="hoop-hedge-fund">
+  <rect width="64" height="64" rx="14" fill="#0d1f14"/>
+  <path d="M14 17L32 44M32 13V44M50 17L32 44" stroke="#6f8577" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="14" cy="17" r="6.5" fill="#2fbf5b"/>
+  <circle cx="32" cy="13" r="6.5" fill="#ef4444"/>
+  <circle cx="50" cy="17" r="6.5" fill="#a3a3a3"/>
+  <circle cx="32" cy="44" r="12" fill="#fff"/>
+  <path d="M32 37L39 48H25Z" fill="#1a7f37"/>
+</svg>

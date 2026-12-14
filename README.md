@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="webui/public/icon.svg" width="96" height="96" alt="hoop-hedge-fund icon">
+
 # hoop-hedge-fund
 
 **A panel of AI analysts argues about a stock, then a portfolio manager decides.**
